@@ -1,0 +1,344 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
+	"git.xsenth.com/neosenth/vihi-verification-service/internal/repository"
+	"github.com/google/uuid"
+)
+
+var (
+	ErrVerificationAttemptNotFound = errors.New("verification attempt not found")
+	ErrInvalidAdminAction          = errors.New("invalid admin action")
+)
+
+const (
+	auditEventAdminAttemptInspected                  = "admin.verification_attempt.inspected"
+	auditEventAdminProviderRefreshRequested          = "admin.verification_attempt.provider_refresh_requested"
+	auditEventAdminProviderRefreshCompleted          = "admin.verification_attempt.provider_refresh_completed"
+	auditEventAdminProviderRefreshFailed             = "admin.verification_attempt.provider_refresh_failed"
+	auditEventAdminGovernmentIDRevokeRequested       = "admin.government_id.revoke_requested"
+	auditEventAdminGovernmentIDRevoked               = "admin.government_id.revoked"
+	auditEventAdminGovernmentIDRevokeFailed          = "admin.government_id.revoke_failed"
+	auditEventAdminDuplicateOverrideApproveRequested = "admin.government_id.duplicate_override_approve_requested"
+	auditEventAdminDuplicateOverrideApproved         = "admin.government_id.duplicate_override_approved"
+	auditEventAdminDuplicateOverrideFailed           = "admin.government_id.duplicate_override_failed"
+)
+
+type AdminActor struct {
+	ServiceName string
+	ActorID     string
+	Reason      string
+	ClientIP    string
+	UserAgent   string
+}
+
+type AdminAttemptInspection struct {
+	Attempt        *models.VerificationAttempt
+	Summary        *models.UserVerificationSummary
+	Artifacts      []models.VerificationArtifact
+	Documents      []models.IdentityDocument
+	ProviderEvents []models.ProviderEvent
+}
+
+func (s *VerificationService) AdminInspectAttempt(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*AdminAttemptInspection, error) {
+	if err := validateAdminActor(actor, false); err != nil {
+		return nil, err
+	}
+	attempt, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	if attempt == nil {
+		return nil, ErrVerificationAttemptNotFound
+	}
+	summary, err := s.GetSummary(ctx, attempt.UserID)
+	if err != nil {
+		return nil, err
+	}
+	artifacts, err := s.repo.ListArtifactsByAttemptID(ctx, attempt.ID)
+	if err != nil {
+		return nil, err
+	}
+	documents, err := s.repo.ListIdentityDocumentsByUserID(ctx, attempt.UserID)
+	if err != nil {
+		return nil, err
+	}
+	providerEvents, err := s.repo.ListProviderEventsByAttemptID(ctx, attempt.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.writeAdminAudit(ctx, auditEventAdminAttemptInspected, attempt, actor, map[string]any{
+		"artifact_count":       len(artifacts),
+		"identity_doc_count":   len(documents),
+		"provider_event_count": len(providerEvents),
+	}); err != nil {
+		return nil, err
+	}
+	return &AdminAttemptInspection{
+		Attempt:        attempt,
+		Summary:        summary,
+		Artifacts:      artifacts,
+		Documents:      documents,
+		ProviderEvents: providerEvents,
+	}, nil
+}
+
+func (s *VerificationService) AdminRefreshAttemptProvider(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {
+	if err := validateAdminActor(actor, true); err != nil {
+		return nil, nil, err
+	}
+	attempt, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if attempt == nil {
+		return nil, nil, ErrVerificationAttemptNotFound
+	}
+	beforeStatus := attempt.Status
+	beforeFailureCode := nullStringValue(attempt.FailureCode)
+	if err := s.writeAdminAudit(ctx, auditEventAdminProviderRefreshRequested, attempt, actor, map[string]any{
+		"before_status":       beforeStatus,
+		"before_failure_code": beforeFailureCode,
+	}); err != nil {
+		return nil, nil, err
+	}
+	refreshed, summary, err := s.RefreshAttempt(ctx, attempt.ID)
+	if err != nil {
+		_ = s.writeAdminAudit(ctx, auditEventAdminProviderRefreshFailed, attempt, actor, map[string]any{
+			"before_status":       beforeStatus,
+			"before_failure_code": beforeFailureCode,
+			"error":               err.Error(),
+		})
+		return nil, nil, err
+	}
+	if err := s.writeAdminAudit(ctx, auditEventAdminProviderRefreshCompleted, refreshed, actor, map[string]any{
+		"before_status":       beforeStatus,
+		"after_status":        refreshed.Status,
+		"before_failure_code": beforeFailureCode,
+		"after_failure_code":  nullStringValue(refreshed.FailureCode),
+	}); err != nil {
+		return nil, nil, err
+	}
+	return refreshed, summary, nil
+}
+
+func (s *VerificationService) AdminRevokeGovernmentID(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*models.UserVerificationSummary, error) {
+	if err := validateAdminActor(actor, true); err != nil {
+		return nil, err
+	}
+	attempt, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, err
+	}
+	if attempt == nil {
+		return nil, ErrVerificationAttemptNotFound
+	}
+	if attempt.VerificationType != models.VerificationTypeGovernmentID {
+		return nil, fmt.Errorf("%w: attempt is not a government ID verification", ErrInvalidAdminAction)
+	}
+	requestLog, err := s.newAdminAuditLog(auditEventAdminGovernmentIDRevokeRequested, attempt, actor, map[string]any{
+		"document_type": models.DocumentTypeAadhaar,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var summary *models.UserVerificationSummary
+	var revokedCount int64
+	err = s.repo.WithTx(ctx, func(tx *repository.VerificationTx) error {
+		if err := tx.CreateAuditLog(ctx, requestLog); err != nil {
+			return err
+		}
+		revokedCount, err = tx.RevokeActiveIdentityDocuments(ctx, attempt.UserID, models.DocumentTypeAadhaar)
+		if err != nil {
+			return err
+		}
+		summary, err = tx.UpdateGovernmentIDSummary(
+			ctx,
+			attempt.UserID,
+			models.SummaryStatusRejected,
+			attempt.ID,
+			sql.NullString{String: models.DocumentTypeAadhaar, Valid: true},
+			sql.NullTime{},
+		)
+		if err != nil {
+			return err
+		}
+		completionLog, err := s.newAdminAuditLog(auditEventAdminGovernmentIDRevoked, attempt, actor, map[string]any{
+			"document_type":          models.DocumentTypeAadhaar,
+			"revoked_document_count": revokedCount,
+			"summary_status":         summary.GovernmentIDStatus,
+		})
+		if err != nil {
+			return err
+		}
+		return tx.CreateAuditLog(ctx, completionLog)
+	})
+	if err != nil {
+		_ = s.writeAdminAudit(ctx, auditEventAdminGovernmentIDRevokeFailed, attempt, actor, map[string]any{
+			"document_type": models.DocumentTypeAadhaar,
+			"error":         err.Error(),
+		})
+		return nil, err
+	}
+	return summary, nil
+}
+
+func (s *VerificationService) AdminApproveDuplicateGovernmentID(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {
+	if err := validateAdminActor(actor, true); err != nil {
+		return nil, nil, err
+	}
+	attempt, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if attempt == nil {
+		return nil, nil, ErrVerificationAttemptNotFound
+	}
+	if attempt.VerificationType != models.VerificationTypeGovernmentID {
+		return nil, nil, fmt.Errorf("%w: attempt is not a government ID verification", ErrInvalidAdminAction)
+	}
+	if attempt.Status != models.AttemptStatusRejected || !attempt.FailureCode.Valid || attempt.FailureCode.String != "duplicate_government_id" {
+		return nil, nil, fmt.Errorf("%w: only duplicate government ID rejections can be overridden", ErrInvalidAdminAction)
+	}
+	if !attempt.SubjectIdentifierHMAC.Valid || strings.TrimSpace(attempt.SubjectIdentifierHMAC.String) == "" {
+		return nil, nil, fmt.Errorf("%w: duplicate rejection has no subject identifier hmac", ErrInvalidAdminAction)
+	}
+
+	existing, err := s.repo.GetActiveIdentityDocumentByIdentifierHMAC(ctx, attempt.SubjectIdentifierHMAC.String)
+	if err != nil {
+		return nil, nil, err
+	}
+	previousDuplicateDocumentID := ""
+	if existing != nil {
+		previousDuplicateDocumentID = existing.ID.String()
+	}
+	requestLog, err := s.newAdminAuditLog(auditEventAdminDuplicateOverrideApproveRequested, attempt, actor, map[string]any{
+		"document_type":                   models.DocumentTypeAadhaar,
+		"previous_duplicate_document_id":  previousDuplicateDocumentID,
+		"subject_identifier_hmac_present": true,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	now := time.Now().UTC()
+	documentMetadata, _ := json.Marshal(map[string]any{
+		"source":                         "admin_duplicate_override",
+		"previous_duplicate_document_id": previousDuplicateDocumentID,
+		"override_reason_recorded":       true,
+	})
+	metadata := mergeAttemptMetadata(attempt.Metadata, map[string]any{
+		"admin_duplicate_override":       true,
+		"previous_duplicate_document_id": previousDuplicateDocumentID,
+		"admin_override_at":              now.Format(time.RFC3339Nano),
+	})
+	var completed *models.VerificationAttempt
+	var summary *models.UserVerificationSummary
+	err = s.repo.WithTx(ctx, func(tx *repository.VerificationTx) error {
+		if err := tx.CreateAuditLog(ctx, requestLog); err != nil {
+			return err
+		}
+		if _, err := tx.UpsertIdentityDocument(ctx, &models.IdentityDocument{
+			UserID:                attempt.UserID,
+			VerificationAttemptID: attempt.ID,
+			DocumentType:          models.DocumentTypeAadhaar,
+			Provider:              attempt.Provider,
+			Status:                "active",
+			CountryCode:           "IN",
+			Issuer:                "UIDAI",
+			IdentifierHMAC:        attempt.SubjectIdentifierHMAC,
+			VerifiedAt:            now,
+			Metadata:              string(documentMetadata),
+		}); err != nil {
+			return err
+		}
+		completed, err = tx.CompleteGovernmentIDAttempt(ctx, attempt.ID, models.AttemptStatusVerified, 100, attempt.SubjectIdentifierHMAC, sql.NullString{}, sql.NullString{}, metadata)
+		if err != nil {
+			return err
+		}
+		if completed == nil {
+			return ErrVerificationAttemptNotFound
+		}
+		summary, err = tx.UpdateGovernmentIDSummary(
+			ctx,
+			attempt.UserID,
+			models.SummaryStatusVerified,
+			attempt.ID,
+			sql.NullString{String: models.DocumentTypeAadhaar, Valid: true},
+			sql.NullTime{Time: now, Valid: true},
+		)
+		if err != nil {
+			return err
+		}
+		completionLog, err := s.newAdminAuditLog(auditEventAdminDuplicateOverrideApproved, completed, actor, map[string]any{
+			"document_type":                  models.DocumentTypeAadhaar,
+			"previous_duplicate_document_id": previousDuplicateDocumentID,
+			"summary_status":                 summary.GovernmentIDStatus,
+		})
+		if err != nil {
+			return err
+		}
+		return tx.CreateAuditLog(ctx, completionLog)
+	})
+	if err != nil {
+		_ = s.writeAdminAudit(ctx, auditEventAdminDuplicateOverrideFailed, attempt, actor, map[string]any{
+			"document_type":                  models.DocumentTypeAadhaar,
+			"previous_duplicate_document_id": previousDuplicateDocumentID,
+			"error":                          err.Error(),
+		})
+		return nil, nil, err
+	}
+	return completed, summary, nil
+}
+
+func validateAdminActor(actor AdminActor, reasonRequired bool) error {
+	if strings.TrimSpace(actor.ActorID) == "" {
+		return fmt.Errorf("%w: admin actor id is required", ErrInvalidAdminAction)
+	}
+	if reasonRequired && strings.TrimSpace(actor.Reason) == "" {
+		return fmt.Errorf("%w: reason is required", ErrInvalidAdminAction)
+	}
+	return nil
+}
+
+func (s *VerificationService) writeAdminAudit(ctx context.Context, eventType string, attempt *models.VerificationAttempt, actor AdminActor, payload map[string]any) error {
+	log, err := s.newAdminAuditLog(eventType, attempt, actor, payload)
+	if err != nil {
+		return err
+	}
+	return s.repo.CreateAuditLog(ctx, log)
+}
+
+func (s *VerificationService) newAdminAuditLog(eventType string, attempt *models.VerificationAttempt, actor AdminActor, payload map[string]any) (*models.VerificationAuditLog, error) {
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["reason"] = strings.TrimSpace(actor.Reason)
+	payload["service_name"] = strings.TrimSpace(actor.ServiceName)
+	payloadJSON, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	log := &models.VerificationAuditLog{
+		ActorType:   "admin",
+		ActorID:     sql.NullString{String: strings.TrimSpace(actor.ActorID), Valid: strings.TrimSpace(actor.ActorID) != ""},
+		EventType:   eventType,
+		PayloadJSON: string(payloadJSON),
+		ClientIP:    sql.NullString{String: strings.TrimSpace(actor.ClientIP), Valid: strings.TrimSpace(actor.ClientIP) != ""},
+		UserAgent:   sql.NullString{String: strings.TrimSpace(actor.UserAgent), Valid: strings.TrimSpace(actor.UserAgent) != ""},
+	}
+	if attempt != nil {
+		log.UserID = uuid.NullUUID{UUID: attempt.UserID, Valid: true}
+		log.AttemptID = uuid.NullUUID{UUID: attempt.ID, Valid: true}
+	}
+	return log, nil
+}
