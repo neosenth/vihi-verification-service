@@ -152,7 +152,7 @@ func Load() (*Config, error) {
 			SelfiePhotoMaxBytes:           getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
 			SelfieVideoMaxBytes:           getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
 			SelfieVideoMinDuration:        getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
-			SelfieVideoMaxDuration:        getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 8*time.Second),
+			SelfieVideoMaxDuration:        getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 7*time.Second),
 			SelfieArtifactRetention:       getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
 			DigioArtifactRetention:        getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
 			ArtifactRetentionJobEnabled:   getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_JOB_ENABLED", false),

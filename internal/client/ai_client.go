@@ -18,22 +18,12 @@ const (
 	aiServiceCallerName  = "vihi-verification-service"
 )
 
-type SelfiePromptTimingWindow struct {
-	Action  string
-	StartMS int32
-	EndMS   int32
-}
-
 type CreateSelfieLivenessAnalysisJobRequest struct {
 	AttemptID                string
 	UserID                   string
 	Bucket                   string
 	ObjectKey                string
 	VideoSHA256              string
-	ChallengeSequence        []string
-	ChallengeNonce           string
-	ChallengeExpiresAt       int64
-	PromptTimingWindows      []SelfiePromptTimingWindow
 	MLKitTelemetryJSON       string
 	LocationLatitude         float64
 	LocationLongitude        float64
@@ -41,18 +31,20 @@ type CreateSelfieLivenessAnalysisJobRequest struct {
 	ClientCaptureCompletedAt int64
 	ClientRequestID          string
 	ForceRerun               bool
+	LivenessMode             string
+	CaptureProfileVersion    string
 }
 
 type SelfieLivenessAnalysisJob struct {
-	ID                 string
-	Status             string
-	Decision           string
-	Score              float64
-	FaceCount          int
-	ChallengeCompleted bool
-	FailureCode        string
-	FailureReasons     []string
-	ErrorMessage       string
+	ID                string
+	Status            string
+	Decision          string
+	Score             float64
+	FaceCount         int
+	LivenessCompleted bool
+	FailureCode       string
+	FailureReasons    []string
+	ErrorMessage      string
 }
 
 type AIClient struct {
@@ -75,24 +67,12 @@ func (c *AIClient) CreateSelfieLivenessAnalysisJob(ctx context.Context, req Crea
 	if c == nil {
 		return nil, fmt.Errorf("ai client is nil")
 	}
-	windows := make([]*aiv1.SelfieLivenessPromptTimingWindow, 0, len(req.PromptTimingWindows))
-	for _, window := range req.PromptTimingWindows {
-		windows = append(windows, &aiv1.SelfieLivenessPromptTimingWindow{
-			Action:  window.Action,
-			StartMs: window.StartMS,
-			EndMs:   window.EndMS,
-		})
-	}
 	connectReq := connect.NewRequest(&aiv1.CreateSelfieLivenessAnalysisJobRequest{
 		AttemptId:                req.AttemptID,
 		UserId:                   req.UserID,
 		S3Bucket:                 req.Bucket,
 		S3Key:                    req.ObjectKey,
 		VideoSha256:              req.VideoSHA256,
-		ChallengeSequence:        req.ChallengeSequence,
-		ChallengeNonce:           req.ChallengeNonce,
-		ChallengeExpiresAt:       req.ChallengeExpiresAt,
-		PromptTimingWindows:      windows,
 		MlKitTelemetryJson:       req.MLKitTelemetryJSON,
 		LocationLatitude:         req.LocationLatitude,
 		LocationLongitude:        req.LocationLongitude,
@@ -100,6 +80,8 @@ func (c *AIClient) CreateSelfieLivenessAnalysisJob(ctx context.Context, req Crea
 		ClientCaptureCompletedAt: req.ClientCaptureCompletedAt,
 		ClientRequestId:          req.ClientRequestID,
 		ForceRerun:               req.ForceRerun,
+		LivenessMode:             req.LivenessMode,
+		CaptureProfileVersion:    req.CaptureProfileVersion,
 	})
 	c.addHeaders(connectReq)
 	resp, err := c.client.CreateSelfieLivenessAnalysisJob(ctx, connectReq)
@@ -141,7 +123,7 @@ func selfieAnalysisJobFromProto(job *aiv1.SelfieLivenessAnalysisJob) *SelfieLive
 		out.Decision = selfieDecisionToString(result.GetDecision())
 		out.Score = float64(result.GetScore())
 		out.FaceCount = int(result.GetFaceCount())
-		out.ChallengeCompleted = result.GetChallengeCompleted()
+		out.LivenessCompleted = result.GetLivenessCompleted()
 		out.FailureCode = result.GetFailureCode()
 		out.FailureReasons = append([]string(nil), result.GetFailureReasons()...)
 	}

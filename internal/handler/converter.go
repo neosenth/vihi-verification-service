@@ -268,7 +268,7 @@ func requirementGovernmentIDToProto(requirement string) verificationv1.Governmen
 func requirementMethodToProto(requirement string) verificationv1.VerificationMethod {
 	switch requirement {
 	case service.RequirementSelfie:
-		return verificationv1.VerificationMethod_VERIFICATION_METHOD_SELFIE_VIDEO_PHOTO
+		return verificationv1.VerificationMethod_VERIFICATION_METHOD_SELFIE_PASSIVE_VIDEO
 	case service.RequirementGovernmentID:
 		return verificationv1.VerificationMethod_VERIFICATION_METHOD_DIGILOCKER
 	default:
@@ -303,7 +303,7 @@ func methodFromAttempt(attempt *models.VerificationAttempt) verificationv1.Verif
 	}
 	switch attempt.VerificationType {
 	case models.VerificationTypeSelfieLiveness:
-		return verificationv1.VerificationMethod_VERIFICATION_METHOD_SELFIE_VIDEO_PHOTO
+		return verificationv1.VerificationMethod_VERIFICATION_METHOD_SELFIE_PASSIVE_VIDEO
 	case models.VerificationTypeGovernmentID:
 		return verificationv1.VerificationMethod_VERIFICATION_METHOD_DIGILOCKER
 	default:

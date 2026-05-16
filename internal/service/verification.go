@@ -31,7 +31,11 @@ const (
 	ReasonGovernmentIDRequired        = "government_id_verification_required"
 	ReasonInvalidCompletedProGigCount = "invalid_completed_pro_gig_count"
 
-	selfieChallengeVersion = "selfie-video-challenge-v1"
+	selfieLivenessMode          = "passive_mlkit"
+	selfieCaptureProfileVersion = "selfie-passive-mlkit-v2"
+	selfieProviderFlow          = "gemini_passive_mlkit_liveness_v2"
+	selfieTelemetryMaxBytes     = 256 * 1024
+	selfieTelemetryMaxAge       = 10 * time.Minute
 )
 
 type VerificationService struct {
@@ -175,12 +179,10 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 	}
 
 	now := time.Now().UTC()
-	challenge := newSelfieChallenge(now.Add(s.cfg.Verification.AttemptTTL))
 	metadataBytes, _ := json.Marshal(map[string]any{
-		"client_request_id": req.ClientRequestID,
-		"challenge_version": selfieChallengeVersion,
-		"challenge_nonce":   challenge.Nonce,
-		"challenge_steps":   challenge.Steps,
+		"client_request_id":       req.ClientRequestID,
+		"liveness_mode":           selfieLivenessMode,
+		"capture_profile_version": selfieCaptureProfileVersion,
 	})
 	consentVersion := strings.TrimSpace(req.ConsentVersion)
 	if consentVersion == "" {
@@ -190,7 +192,7 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 		UserID:           req.UserID,
 		VerificationType: models.VerificationTypeSelfieLiveness,
 		Provider:         models.ProviderVihiAI,
-		ProviderFlow:     "gemini_video_challenge_v1",
+		ProviderFlow:     selfieProviderFlow,
 		Status:           models.AttemptStatusAwaitingArtifact,
 		ConsentVersion:   consentVersion,
 		ConsentTextHash:  req.ConsentTextHash,
@@ -227,12 +229,9 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 			MaxVideoBytes:          s.cfg.Verification.SelfieVideoMaxBytes,
 			MinVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMinDuration / time.Millisecond),
 			MaxVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMaxDuration / time.Millisecond),
-			TargetVideoDurationMs:  int32(6 * time.Second / time.Millisecond),
+			TargetVideoDurationMs:  int32(5 * time.Second / time.Millisecond),
 			LocationRequired:       true,
 			ImageGeotagRequired:    true,
-			ChallengeNonce:         challenge.Nonce,
-			ChallengeExpiresAt:     challenge.ExpiresAt.Unix(),
-			ChallengeSteps:         challenge.Steps,
 			MlKitTelemetryRequired: true,
 		},
 		Uploads: uploads,
@@ -250,7 +249,11 @@ func (s *VerificationService) SubmitSelfieVerification(ctx context.Context, req 
 	if attempt.UserID != req.UserID {
 		return nil, nil, fmt.Errorf("verification attempt is not accessible")
 	}
-	if attempt.Status != models.AttemptStatusAwaitingArtifact && attempt.Status != models.AttemptStatusProcessing {
+	if attempt.Status == models.AttemptStatusProcessing {
+		summary, _ := s.GetSummary(ctx, req.UserID)
+		return attempt, summary, nil
+	}
+	if attempt.Status != models.AttemptStatusAwaitingArtifact {
 		summary, _ := s.GetSummary(ctx, req.UserID)
 		return attempt, summary, nil
 	}
@@ -263,14 +266,21 @@ func (s *VerificationService) SubmitSelfieVerification(ctx context.Context, req 
 	if video == nil {
 		return nil, nil, fmt.Errorf("selfie liveness video is required")
 	}
-	if strings.TrimSpace(req.MLKitTelemetryJSON) == "" {
-		return nil, nil, fmt.Errorf("ML Kit telemetry is required")
+	image := findUploadedArtifact(req.Artifacts, verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_SELFIE_IMAGE)
+	if image == nil {
+		return nil, nil, fmt.Errorf("selfie image is required")
 	}
 	if req.ClientCaptureStartedAt <= 0 || req.ClientCaptureCompletedAt <= req.ClientCaptureStartedAt {
 		return nil, nil, fmt.Errorf("valid client capture timestamps are required")
 	}
+	if err := s.validateSelfieTelemetry(req); err != nil {
+		return nil, nil, err
+	}
 	if !strings.Contains(video.GetObjectKey(), attempt.ID.String()) || !strings.HasPrefix(video.GetObjectKey(), "verification/selfie/") {
 		return nil, nil, fmt.Errorf("invalid selfie video object key")
+	}
+	if !strings.Contains(image.GetObjectKey(), attempt.ID.String()) || !strings.HasPrefix(image.GetObjectKey(), "verification/selfie/") {
+		return nil, nil, fmt.Errorf("invalid selfie image object key")
 	}
 	head, err := s.storage.HeadObject(ctx, video.GetObjectKey())
 	if err != nil {
@@ -286,14 +296,27 @@ func (s *VerificationService) SubmitSelfieVerification(ctx context.Context, req 
 	if video.GetSha256Hex() != "" && !strings.EqualFold(video.GetSha256Hex(), videoHash) {
 		return nil, nil, fmt.Errorf("selfie video hash mismatch")
 	}
+	imageHead, err := s.storage.HeadObject(ctx, image.GetObjectKey())
+	if err != nil {
+		return nil, nil, fmt.Errorf("selfie image upload not found: %w", err)
+	}
+	if imageHead.ContentLength != nil && *imageHead.ContentLength > s.cfg.Verification.SelfiePhotoMaxBytes {
+		return nil, nil, fmt.Errorf("selfie image exceeds maximum size")
+	}
+	imageHash, imageBytes, err := s.storage.SHA256Hex(ctx, image.GetObjectKey(), s.cfg.Verification.SelfiePhotoMaxBytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	if image.GetSha256Hex() != "" && !strings.EqualFold(image.GetSha256Hex(), imageHash) {
+		return nil, nil, fmt.Errorf("selfie image hash mismatch")
+	}
 	_, err = s.repo.CreateArtifact(ctx, artifactFromUpload(attempt, video, models.ArtifactTypeSelfieVideo, s.storage.Bucket(), videoHash, videoBytes, s.cfg.Verification.SelfieArtifactRetention))
 	if err != nil {
 		return nil, nil, err
 	}
-	challenge := challengeFromMetadata(attempt.Metadata)
-	challengeExpiresAt := int64(0)
-	if attempt.ExpiresAt.Valid {
-		challengeExpiresAt = attempt.ExpiresAt.Time.Unix()
+	_, err = s.repo.CreateArtifact(ctx, artifactFromUpload(attempt, image, models.ArtifactTypeSelfieImage, s.storage.Bucket(), imageHash, imageBytes, s.cfg.Verification.SelfieArtifactRetention))
+	if err != nil {
+		return nil, nil, err
 	}
 	job, err := s.ai.CreateSelfieLivenessAnalysisJob(ctx, aiclient.CreateSelfieLivenessAnalysisJobRequest{
 		AttemptID:                attempt.ID.String(),
@@ -301,16 +324,14 @@ func (s *VerificationService) SubmitSelfieVerification(ctx context.Context, req 
 		Bucket:                   s.storage.Bucket(),
 		ObjectKey:                video.GetObjectKey(),
 		VideoSHA256:              videoHash,
-		ChallengeSequence:        challenge.Sequence(),
-		ChallengeNonce:           challenge.Nonce,
-		ChallengeExpiresAt:       challengeExpiresAt,
-		PromptTimingWindows:      challenge.Windows(),
 		MLKitTelemetryJSON:       req.MLKitTelemetryJSON,
 		LocationLatitude:         attempt.GeoLat.Float64,
 		LocationLongitude:        attempt.GeoLng.Float64,
 		ClientCaptureStartedAt:   req.ClientCaptureStartedAt,
 		ClientCaptureCompletedAt: req.ClientCaptureCompletedAt,
 		ClientRequestID:          attempt.ID.String(),
+		LivenessMode:             selfieLivenessMode,
+		CaptureProfileVersion:    selfieCaptureProfileVersion,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -374,7 +395,7 @@ func (s *VerificationService) RefreshAttempt(ctx context.Context, attemptID uuid
 		job.Decision == "pass" &&
 		job.Score >= s.cfg.AI.LivenessMinScore &&
 		job.FaceCount == 1 &&
-		job.ChallengeCompleted {
+		job.LivenessCompleted {
 		status = models.AttemptStatusVerified
 		summaryStatus = models.SummaryStatusVerified
 		failureCode = sql.NullString{}
@@ -388,15 +409,17 @@ func (s *VerificationService) RefreshAttempt(ctx context.Context, attemptID uuid
 	}
 
 	metadata := mergeAttemptMetadata(attempt.Metadata, map[string]any{
-		"ai_job_id":             job.ID,
-		"ai_job_status":         job.Status,
-		"ai_decision":           job.Decision,
-		"ai_score":              job.Score,
-		"face_count":            job.FaceCount,
-		"challenge_completed":   job.ChallengeCompleted,
-		"failure_code":          failureCode.String,
-		"liveness_min_score":    s.cfg.AI.LivenessMinScore,
-		"selfie_verdict_source": "vihi_ai_gemini_video_challenge_v1",
+		"ai_job_id":               job.ID,
+		"ai_job_status":           job.Status,
+		"ai_decision":             job.Decision,
+		"ai_score":                job.Score,
+		"face_count":              job.FaceCount,
+		"liveness_completed":      job.LivenessCompleted,
+		"failure_code":            failureCode.String,
+		"liveness_mode":           selfieLivenessMode,
+		"capture_profile_version": selfieCaptureProfileVersion,
+		"liveness_min_score":      s.cfg.AI.LivenessMinScore,
+		"selfie_verdict_source":   "vihi_ai_gemini_passive_mlkit_v2",
 	})
 	attempt, err = s.repo.CompleteSelfieAttempt(ctx, attempt.ID, status, job.Score*100, failureCode, reason, metadata)
 	if err != nil {
@@ -522,59 +545,200 @@ func isValidSummaryStatus(status string) bool {
 	}
 }
 
-type selfieChallenge struct {
-	Nonce     string                                `json:"nonce"`
-	ExpiresAt time.Time                             `json:"expires_at"`
-	Steps     []*verificationv1.SelfieChallengeStep `json:"steps"`
+type selfieTelemetryPayload struct {
+	CaptureProfileVersion string                 `json:"capture_profile_version"`
+	LivenessMode          string                 `json:"liveness_mode"`
+	Capture               selfieTelemetryCapture `json:"capture"`
+	Summary               selfieTelemetrySummary `json:"summary"`
+	Frames                []selfieTelemetryFrame `json:"frames"`
 }
 
-func newSelfieChallenge(expiresAt time.Time) selfieChallenge {
-	return selfieChallenge{
-		Nonce:     uuid.NewString(),
-		ExpiresAt: expiresAt.UTC(),
-		Steps: []*verificationv1.SelfieChallengeStep{
-			{Action: "center", Prompt: "Look straight", StartMs: 0, EndMs: 1500},
-			{Action: "look_left", Prompt: "Look left", StartMs: 1500, EndMs: 3000},
-			{Action: "look_right", Prompt: "Look right", StartMs: 3000, EndMs: 4500},
-			{Action: "center", Prompt: "Look straight", StartMs: 4500, EndMs: 6000},
-		},
-	}
+type selfieTelemetryCapture struct {
+	StartedAtUnix   int64 `json:"started_at_unix"`
+	CompletedAtUnix int64 `json:"completed_at_unix"`
 }
 
-func (c selfieChallenge) Sequence() []string {
-	out := make([]string, 0, len(c.Steps))
-	for _, step := range c.Steps {
-		out = append(out, step.GetAction())
-	}
-	return out
+type selfieTelemetrySummary struct {
+	SampleCount          int     `json:"sample_count"`
+	OneFaceRatio         float64 `json:"one_face_ratio"`
+	AcceptableFrameRatio float64 `json:"acceptable_frame_ratio"`
+	BlinkCount           int     `json:"blink_count"`
+	PassiveMotionScore   float64 `json:"passive_motion_score"`
 }
 
-func (c selfieChallenge) Windows() []aiclient.SelfiePromptTimingWindow {
-	out := make([]aiclient.SelfiePromptTimingWindow, 0, len(c.Steps))
-	for _, step := range c.Steps {
-		out = append(out, aiclient.SelfiePromptTimingWindow{
-			Action:  step.GetAction(),
-			StartMS: step.GetStartMs(),
-			EndMS:   step.GetEndMs(),
-		})
-	}
-	return out
+type selfieTelemetryFrame struct {
+	TMS            int64   `json:"t_ms"`
+	TimestampMS    int64   `json:"timestamp_ms"`
+	FaceCount      int     `json:"face_count"`
+	Acceptable     bool    `json:"acceptable"`
+	FaceWidthRatio float64 `json:"face_width_ratio"`
+	CenterOffsetX  float64 `json:"center_offset_x"`
+	CenterOffsetY  float64 `json:"center_offset_y"`
+	Yaw            float64 `json:"yaw"`
+	Pitch          float64 `json:"pitch"`
+	Roll           float64 `json:"roll"`
 }
 
-func challengeFromMetadata(raw string) selfieChallenge {
-	var payload struct {
-		ChallengeNonce string                                `json:"challenge_nonce"`
-		ChallengeSteps []*verificationv1.SelfieChallengeStep `json:"challenge_steps"`
+func (s *VerificationService) validateSelfieTelemetry(req SubmitSelfieRequest) error {
+	raw := strings.TrimSpace(req.MLKitTelemetryJSON)
+	if raw == "" {
+		return fmt.Errorf("ML Kit telemetry is required")
 	}
-	_ = json.Unmarshal([]byte(raw), &payload)
-	challenge := selfieChallenge{
-		Nonce: payload.ChallengeNonce,
-		Steps: payload.ChallengeSteps,
+	if len(raw) > selfieTelemetryMaxBytes {
+		return fmt.Errorf("ML Kit telemetry exceeds maximum size")
 	}
-	if len(challenge.Steps) == 0 {
-		challenge = newSelfieChallenge(time.Now().UTC().Add(10 * time.Minute))
+
+	var root map[string]any
+	if err := json.Unmarshal([]byte(raw), &root); err != nil || len(root) == 0 {
+		return fmt.Errorf("ML Kit telemetry must be a JSON object")
 	}
-	return challenge
+
+	var payload selfieTelemetryPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return fmt.Errorf("ML Kit telemetry has invalid shape")
+	}
+	if payload.CaptureProfileVersion != selfieCaptureProfileVersion {
+		return fmt.Errorf("unsupported selfie capture profile version")
+	}
+	if payload.LivenessMode != selfieLivenessMode {
+		return fmt.Errorf("unsupported selfie liveness mode")
+	}
+
+	captureStarted := time.Unix(req.ClientCaptureStartedAt, 0).UTC()
+	captureCompleted := time.Unix(req.ClientCaptureCompletedAt, 0).UTC()
+	now := time.Now().UTC()
+	if captureCompleted.After(now.Add(30 * time.Second)) {
+		return fmt.Errorf("client capture timestamp is in the future")
+	}
+	if now.Sub(captureCompleted) > selfieTelemetryMaxAge {
+		return fmt.Errorf("selfie capture is stale")
+	}
+	duration := captureCompleted.Sub(captureStarted)
+	if duration < s.cfg.Verification.SelfieVideoMinDuration {
+		return fmt.Errorf("selfie video is shorter than minimum duration")
+	}
+	if duration > s.cfg.Verification.SelfieVideoMaxDuration+time.Second {
+		return fmt.Errorf("selfie video exceeds maximum duration")
+	}
+	if payload.Capture.StartedAtUnix > 0 && absInt64(payload.Capture.StartedAtUnix-req.ClientCaptureStartedAt) > 10 {
+		return fmt.Errorf("telemetry capture start timestamp mismatch")
+	}
+	if payload.Capture.CompletedAtUnix > 0 && absInt64(payload.Capture.CompletedAtUnix-req.ClientCaptureCompletedAt) > 10 {
+		return fmt.Errorf("telemetry capture completion timestamp mismatch")
+	}
+
+	sampleCount := payload.Summary.SampleCount
+	if sampleCount == 0 {
+		sampleCount = len(payload.Frames)
+	}
+	if sampleCount < 8 {
+		return fmt.Errorf("ML Kit telemetry has too few samples")
+	}
+	if len(payload.Frames) > 0 && len(payload.Frames) < 8 {
+		return fmt.Errorf("ML Kit telemetry has too few frame samples")
+	}
+
+	oneFaceRatio, acceptableRatio, passiveMotionScore, err := deriveSelfieTelemetryRatios(payload)
+	if err != nil {
+		return err
+	}
+	if payload.Summary.OneFaceRatio > 0 {
+		oneFaceRatio = payload.Summary.OneFaceRatio
+	}
+	if payload.Summary.AcceptableFrameRatio > 0 {
+		acceptableRatio = payload.Summary.AcceptableFrameRatio
+	}
+	if payload.Summary.PassiveMotionScore > 0 {
+		passiveMotionScore = payload.Summary.PassiveMotionScore
+	}
+	if oneFaceRatio < 0.70 {
+		return fmt.Errorf("ML Kit telemetry does not show one face for enough of the capture")
+	}
+	if acceptableRatio < 0.55 {
+		return fmt.Errorf("ML Kit telemetry does not show acceptable framing for enough of the capture")
+	}
+	if payload.Summary.BlinkCount <= 0 && passiveMotionScore < 0.05 {
+		return fmt.Errorf("ML Kit telemetry does not show enough passive liveness evidence")
+	}
+	return nil
+}
+
+func deriveSelfieTelemetryRatios(payload selfieTelemetryPayload) (oneFaceRatio float64, acceptableRatio float64, passiveMotionScore float64, err error) {
+	if len(payload.Frames) == 0 {
+		return payload.Summary.OneFaceRatio, payload.Summary.AcceptableFrameRatio, payload.Summary.PassiveMotionScore, nil
+	}
+
+	oneFaceFrames := 0
+	acceptableFrames := 0
+	minYaw, maxYaw := payload.Frames[0].Yaw, payload.Frames[0].Yaw
+	minPitch, maxPitch := payload.Frames[0].Pitch, payload.Frames[0].Pitch
+	minRoll, maxRoll := payload.Frames[0].Roll, payload.Frames[0].Roll
+	lastTimestamp := int64(-1)
+	for _, frame := range payload.Frames {
+		timestamp := frame.TMS
+		if timestamp == 0 {
+			timestamp = frame.TimestampMS
+		}
+		if timestamp < 0 {
+			return 0, 0, 0, fmt.Errorf("ML Kit telemetry contains invalid frame timestamps")
+		}
+		if lastTimestamp >= 0 && timestamp+250 < lastTimestamp {
+			return 0, 0, 0, fmt.Errorf("ML Kit telemetry frame timestamps are not monotonic")
+		}
+		lastTimestamp = timestamp
+
+		if frame.FaceCount == 1 {
+			oneFaceFrames++
+		}
+		if frame.Acceptable || isAcceptableSelfieFrame(frame) {
+			acceptableFrames++
+		}
+		minYaw, maxYaw = minFloat(minYaw, frame.Yaw), maxFloat(maxYaw, frame.Yaw)
+		minPitch, maxPitch = minFloat(minPitch, frame.Pitch), maxFloat(maxPitch, frame.Pitch)
+		minRoll, maxRoll = minFloat(minRoll, frame.Roll), maxFloat(maxRoll, frame.Roll)
+	}
+	total := float64(len(payload.Frames))
+	motionDegrees := (maxYaw - minYaw) + (maxPitch - minPitch) + (maxRoll - minRoll)
+	return float64(oneFaceFrames) / total, float64(acceptableFrames) / total, minFloat(1, motionDegrees/30), nil
+}
+
+func isAcceptableSelfieFrame(frame selfieTelemetryFrame) bool {
+	return frame.FaceCount == 1 &&
+		frame.FaceWidthRatio >= 0.18 &&
+		frame.FaceWidthRatio <= 0.78 &&
+		absFloat(frame.CenterOffsetX) <= 0.40 &&
+		absFloat(frame.CenterOffsetY) <= 0.45 &&
+		absFloat(frame.Yaw) <= 35 &&
+		absFloat(frame.Pitch) <= 30 &&
+		absFloat(frame.Roll) <= 25
+}
+
+func absInt64(value int64) int64 {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
+func absFloat(value float64) float64 {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
+func minFloat(a, b float64) float64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxFloat(a, b float64) float64 {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func uploadToProto(upload *storage.PresignedUploadResult, artifactType verificationv1.VerificationArtifactType, maxBytes int64) *verificationv1.VerificationArtifactUpload {
