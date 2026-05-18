@@ -15,6 +15,7 @@ import (
 	"connectrpc.com/grpcreflect"
 	aiclient "git.xsenth.com/neosenth/vihi-verification-service/internal/client"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
+	"git.xsenth.com/neosenth/vihi-verification-service/internal/events"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/handler"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/middleware"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/repository"
@@ -61,6 +62,11 @@ func main() {
 	verificationService := service.NewVerificationService(verificationRepo, cfg, artifactStore, aiClient, digioClient)
 	appCtx, stopWorkers := context.WithCancel(context.Background())
 	defer stopWorkers()
+	eventBridge := events.NewNATSBridge(cfg.NATS, verificationService)
+	if err := eventBridge.Start(appCtx); err != nil {
+		log.Fatalf("Failed to start verification event bridge: %v", err)
+	}
+	defer eventBridge.Stop()
 	if cfg.Verification.ArtifactRetentionJobEnabled {
 		go runArtifactRetentionLoop(appCtx, verificationService, cfg)
 	}

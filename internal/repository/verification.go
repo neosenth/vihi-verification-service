@@ -328,6 +328,60 @@ func (r *VerificationRepository) UpdateSelfieSummary(
 	return summary, nil
 }
 
+func (r *VerificationRepository) UpdateSelfieSummaryWithFailureWindow(
+	ctx context.Context,
+	userID uuid.UUID,
+	status string,
+	attemptID uuid.UUID,
+	verifiedAt sql.NullTime,
+	badgeState string,
+	failedAttemptCount int,
+	cooldownUntil sql.NullTime,
+) (*models.UserVerificationSummary, error) {
+	query := `
+		INSERT INTO user_verification_summaries (
+			user_id, selfie_status, selfie_verified_at, selfie_attempt_id, badge_state,
+			selfie_failed_attempt_count, selfie_cooldown_until
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (user_id) DO UPDATE SET
+			selfie_status = EXCLUDED.selfie_status,
+			selfie_verified_at = EXCLUDED.selfie_verified_at,
+			selfie_attempt_id = EXCLUDED.selfie_attempt_id,
+			selfie_failed_attempt_count = EXCLUDED.selfie_failed_attempt_count,
+			selfie_cooldown_until = EXCLUDED.selfie_cooldown_until,
+			badge_state = CASE
+				WHEN user_verification_summaries.government_id_status = 'verified'
+					THEN 'government_id_verified'
+				ELSE EXCLUDED.badge_state
+			END,
+			updated_at = NOW()
+		RETURNING *`
+	summary := &models.UserVerificationSummary{}
+	if err := r.db.GetContext(ctx, summary, query, userID, status, verifiedAt, attemptID, badgeState, failedAttemptCount, cooldownUntil); err != nil {
+		return nil, fmt.Errorf("update selfie verification summary failure window: %w", err)
+	}
+	return summary, nil
+}
+
+func (r *VerificationRepository) ResetSelfieFailureWindow(ctx context.Context, userID uuid.UUID) (*models.UserVerificationSummary, error) {
+	query := `
+		UPDATE user_verification_summaries
+		SET selfie_failed_attempt_count = 0,
+		    selfie_cooldown_until = NULL,
+		    updated_at = NOW()
+		WHERE user_id = $1
+		RETURNING *`
+	summary := &models.UserVerificationSummary{}
+	if err := r.db.GetContext(ctx, summary, query, userID); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reset selfie failure window: %w", err)
+	}
+	return summary, nil
+}
+
 func (r *VerificationRepository) UpdateGovernmentIDSummary(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -734,17 +788,21 @@ func (r *VerificationRepository) UpsertSummary(ctx context.Context, summary *mod
 		INSERT INTO user_verification_summaries (
 			user_id, selfie_status, selfie_verified_at, selfie_attempt_id,
 			government_id_status, government_id_verified_at, government_id_attempt_id,
-			government_id_document_type, completed_pro_gigs_count, government_id_required, badge_state
+			government_id_document_type, completed_pro_gigs_count, government_id_required, badge_state,
+			selfie_failed_attempt_count, selfie_cooldown_until
 		)
 		VALUES (
 			:user_id, :selfie_status, :selfie_verified_at, :selfie_attempt_id,
 			:government_id_status, :government_id_verified_at, :government_id_attempt_id,
-			:government_id_document_type, :completed_pro_gigs_count, :government_id_required, :badge_state
+			:government_id_document_type, :completed_pro_gigs_count, :government_id_required, :badge_state,
+			:selfie_failed_attempt_count, :selfie_cooldown_until
 		)
 		ON CONFLICT (user_id) DO UPDATE SET
 			selfie_status = EXCLUDED.selfie_status,
 			selfie_verified_at = EXCLUDED.selfie_verified_at,
 			selfie_attempt_id = EXCLUDED.selfie_attempt_id,
+			selfie_failed_attempt_count = EXCLUDED.selfie_failed_attempt_count,
+			selfie_cooldown_until = EXCLUDED.selfie_cooldown_until,
 			government_id_status = EXCLUDED.government_id_status,
 			government_id_verified_at = EXCLUDED.government_id_verified_at,
 			government_id_attempt_id = EXCLUDED.government_id_attempt_id,

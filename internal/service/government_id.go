@@ -73,6 +73,9 @@ func (s *VerificationService) InitiateGovernmentIDVerification(ctx context.Conte
 	if currentSummary.GovernmentIDStatus == models.SummaryStatusVerified {
 		return nil, fmt.Errorf("government ID is already verified")
 	}
+	if currentSummary.SelfieStatus != models.SummaryStatusVerified {
+		return nil, ErrSelfieRequiredForGovernmentID
+	}
 
 	now := time.Now().UTC()
 	consentVersion := strings.TrimSpace(req.ConsentVersion)

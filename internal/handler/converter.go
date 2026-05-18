@@ -46,6 +46,13 @@ func toConnectError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var cooldownErr *service.SelfieCooldownError
+	if errors.As(err, &cooldownErr) {
+		return connect.NewError(connect.CodeResourceExhausted, err)
+	}
+	if errors.Is(err, service.ErrSelfieRequiredForGovernmentID) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
 	return connect.NewError(connect.CodeInternal, err)
 }
 
@@ -67,6 +74,8 @@ func summaryToProto(summary *models.UserVerificationSummary, cfg *config.Config)
 		GovernmentIdRequiredAfterGigs: int32(cfg.Verification.GovernmentIDRequiredAfterGigs),
 		BadgeState:                    badgeStateToProto(summary.BadgeState),
 		UpdatedAt:                     summary.UpdatedAt.Unix(),
+		SelfieFailedAttemptCount:      int32(summary.SelfieFailedAttemptCount),
+		SelfieCooldownUntil:           nullTimeUnix(summary.SelfieCooldownUntil),
 	}
 }
 

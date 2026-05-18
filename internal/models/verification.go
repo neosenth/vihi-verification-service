@@ -129,6 +129,8 @@ type UserVerificationSummary struct {
 	CompletedProGigsCount    int            `db:"completed_pro_gigs_count"`
 	GovernmentIDRequired     bool           `db:"government_id_required"`
 	BadgeState               string         `db:"badge_state"`
+	SelfieFailedAttemptCount int            `db:"selfie_failed_attempt_count"`
+	SelfieCooldownUntil      sql.NullTime   `db:"selfie_cooldown_until"`
 	UpdatedAt                time.Time      `db:"updated_at"`
 }
 

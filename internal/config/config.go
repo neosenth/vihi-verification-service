@@ -17,6 +17,7 @@ type Config struct {
 	Digio           DigioConfig
 	AI              AIConfig
 	Verification    VerificationConfig
+	NATS            NATSConfig
 }
 
 type ServiceConfig struct {
@@ -71,24 +72,38 @@ type AIConfig struct {
 }
 
 type VerificationConfig struct {
-	HMACSecret                    string
-	GovernmentIDRequiredAfterGigs int
-	ConsentVersion                string
-	EnableTestStateEndpoints      bool
-	EnableAdminEndpoints          bool
-	AdminServiceNames             []string
-	SelfieMaxAttemptsPerDay       int
-	SelfiePhotoMaxBytes           int64
-	SelfieVideoMaxBytes           int64
-	SelfieVideoMinDuration        time.Duration
-	SelfieVideoMaxDuration        time.Duration
-	SelfieArtifactRetention       time.Duration
-	DigioArtifactRetention        time.Duration
-	ArtifactRetentionJobEnabled   bool
-	ArtifactRetentionDryRun       bool
-	ArtifactRetentionInterval     time.Duration
-	ArtifactRetentionBatchSize    int
-	AttemptTTL                    time.Duration
+	HMACSecret                     string
+	GovernmentIDRequiredAfterGigs  int
+	ConsentVersion                 string
+	EnableTestStateEndpoints       bool
+	EnableAdminEndpoints           bool
+	AdminServiceNames              []string
+	SelfieMaxAttemptsPerDay        int
+	SelfieFailureCooldownThreshold int
+	SelfieFailureCooldownDuration  time.Duration
+	SelfiePhotoMaxBytes            int64
+	SelfieVideoMaxBytes            int64
+	SelfieVideoMinDuration         time.Duration
+	SelfieVideoMaxDuration         time.Duration
+	SelfieArtifactRetention        time.Duration
+	DigioArtifactRetention         time.Duration
+	ArtifactRetentionJobEnabled    bool
+	ArtifactRetentionDryRun        bool
+	ArtifactRetentionInterval      time.Duration
+	ArtifactRetentionBatchSize     int
+	AttemptTTL                     time.Duration
+}
+
+type NATSConfig struct {
+	Servers   []string
+	AuthToken string
+	Durable   string
+	Subjects  NATSSubjects
+}
+
+type NATSSubjects struct {
+	AIEvents           string
+	VerificationEvents string
 }
 
 func Load() (*Config, error) {
@@ -142,24 +157,35 @@ func Load() (*Config, error) {
 			LivenessMinScore: getEnvAsFloat64("VIHI_LIVENESS_MIN_SCORE", 0.80),
 		},
 		Verification: VerificationConfig{
-			HMACSecret:                    getEnv("VERIFICATION_HMAC_SECRET", ""),
-			GovernmentIDRequiredAfterGigs: getEnvAsInt("VERIFICATION_GOV_ID_REQUIRED_AFTER_GIGS", 3),
-			ConsentVersion:                getEnv("VERIFICATION_CONSENT_VERSION", "identity-verification-v1"),
-			EnableTestStateEndpoints:      getEnvAsBool("VERIFICATION_ENABLE_TEST_STATE_ENDPOINTS", false),
-			EnableAdminEndpoints:          getEnvAsBool("VERIFICATION_ENABLE_ADMIN_ENDPOINTS", false),
-			AdminServiceNames:             getEnvAsList("VERIFICATION_ADMIN_SERVICE_NAMES", "vihi-admin-service,vihi-ops-service"),
-			SelfieMaxAttemptsPerDay:       getEnvAsInt("VERIFICATION_SELFIE_MAX_ATTEMPTS_PER_DAY", 5),
-			SelfiePhotoMaxBytes:           getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
-			SelfieVideoMaxBytes:           getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
-			SelfieVideoMinDuration:        getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
-			SelfieVideoMaxDuration:        getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 7*time.Second),
-			SelfieArtifactRetention:       getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
-			DigioArtifactRetention:        getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
-			ArtifactRetentionJobEnabled:   getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_JOB_ENABLED", false),
-			ArtifactRetentionDryRun:       getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_DRY_RUN", true),
-			ArtifactRetentionInterval:     getEnvAsDuration("VERIFICATION_ARTIFACT_RETENTION_INTERVAL", 24*time.Hour),
-			ArtifactRetentionBatchSize:    getEnvAsInt("VERIFICATION_ARTIFACT_RETENTION_BATCH_SIZE", 100),
-			AttemptTTL:                    getEnvAsDuration("VERIFICATION_ATTEMPT_TTL", 30*time.Minute),
+			HMACSecret:                     getEnv("VERIFICATION_HMAC_SECRET", ""),
+			GovernmentIDRequiredAfterGigs:  getEnvAsInt("VERIFICATION_GOV_ID_REQUIRED_AFTER_GIGS", 3),
+			ConsentVersion:                 getEnv("VERIFICATION_CONSENT_VERSION", "identity-verification-v1"),
+			EnableTestStateEndpoints:       getEnvAsBool("VERIFICATION_ENABLE_TEST_STATE_ENDPOINTS", false),
+			EnableAdminEndpoints:           getEnvAsBool("VERIFICATION_ENABLE_ADMIN_ENDPOINTS", false),
+			AdminServiceNames:              getEnvAsList("VERIFICATION_ADMIN_SERVICE_NAMES", "vihi-admin-service,vihi-ops-service"),
+			SelfieMaxAttemptsPerDay:        getEnvAsInt("VERIFICATION_SELFIE_MAX_ATTEMPTS_PER_DAY", 5),
+			SelfieFailureCooldownThreshold: getEnvAsInt("SELFIE_FAILURE_COOLDOWN_THRESHOLD", 3),
+			SelfieFailureCooldownDuration:  getEnvAsDuration("SELFIE_FAILURE_COOLDOWN_DURATION", 30*time.Minute),
+			SelfiePhotoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
+			SelfieVideoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
+			SelfieVideoMinDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
+			SelfieVideoMaxDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 12*time.Second),
+			SelfieArtifactRetention:        getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
+			DigioArtifactRetention:         getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
+			ArtifactRetentionJobEnabled:    getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_JOB_ENABLED", false),
+			ArtifactRetentionDryRun:        getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_DRY_RUN", true),
+			ArtifactRetentionInterval:      getEnvAsDuration("VERIFICATION_ARTIFACT_RETENTION_INTERVAL", 24*time.Hour),
+			ArtifactRetentionBatchSize:     getEnvAsInt("VERIFICATION_ARTIFACT_RETENTION_BATCH_SIZE", 100),
+			AttemptTTL:                     getEnvAsDuration("VERIFICATION_ATTEMPT_TTL", 30*time.Minute),
+		},
+		NATS: NATSConfig{
+			Servers:   getEnvAsList("NATS_SERVERS", "nats://localhost:4222"),
+			AuthToken: getEnv("NATS_AUTH_TOKEN", ""),
+			Durable:   getEnv("NATS_DURABLE", "verification-service"),
+			Subjects: NATSSubjects{
+				AIEvents:           getEnv("NATS_SUBJECT_AI_EVENTS", "vihi.ai.analysis.events.v1"),
+				VerificationEvents: getEnv("NATS_SUBJECT_VERIFICATION_EVENTS", "vihi.verification.events.v1"),
+			},
 		},
 	}
 	if err := cfg.Validate(); err != nil {
@@ -258,6 +284,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Verification.SelfieMaxAttemptsPerDay < 1 {
 		return fmt.Errorf("VERIFICATION_SELFIE_MAX_ATTEMPTS_PER_DAY must be at least 1")
+	}
+	if c.Verification.SelfieFailureCooldownThreshold < 1 {
+		return fmt.Errorf("SELFIE_FAILURE_COOLDOWN_THRESHOLD must be at least 1")
+	}
+	if c.Verification.SelfieFailureCooldownDuration <= 0 {
+		return fmt.Errorf("SELFIE_FAILURE_COOLDOWN_DURATION must be positive")
 	}
 	if c.Verification.SelfiePhotoMaxBytes <= 0 || c.Verification.SelfieVideoMaxBytes <= 0 {
 		return fmt.Errorf("selfie upload size limits must be positive")

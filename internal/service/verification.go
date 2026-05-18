@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -32,11 +33,45 @@ const (
 	ReasonInvalidCompletedProGigCount = "invalid_completed_pro_gig_count"
 
 	selfieLivenessMode          = "passive_mlkit"
-	selfieCaptureProfileVersion = "selfie-passive-mlkit-v2"
-	selfieProviderFlow          = "gemini_passive_mlkit_liveness_v2"
+	selfieCaptureProfileVersion = "selfie-native-adaptive-v1"
+	selfieProviderFlow          = "gemini_native_adaptive_liveness_v1"
 	selfieTelemetryMaxBytes     = 256 * 1024
 	selfieTelemetryMaxAge       = 10 * time.Minute
 )
+
+var (
+	ErrSelfieCooldownActive          = errors.New("selfie verification cooldown is active")
+	ErrSelfieRequiredForGovernmentID = errors.New("selfie verification is required before Aadhaar verification")
+)
+
+type SelfieCooldownError struct {
+	RetryAt time.Time
+}
+
+func (e *SelfieCooldownError) Error() string {
+	if e == nil || e.RetryAt.IsZero() {
+		return ErrSelfieCooldownActive.Error()
+	}
+	return fmt.Sprintf("%s until %s", ErrSelfieCooldownActive.Error(), e.RetryAt.UTC().Format(time.RFC3339))
+}
+
+func (e *SelfieCooldownError) Unwrap() error {
+	return ErrSelfieCooldownActive
+}
+
+type SelfieStatusChangedEvent struct {
+	EventID             string
+	UserID              uuid.UUID
+	AttemptID           uuid.UUID
+	Status              string
+	FailureCode         string
+	SelfieCooldownUntil sql.NullTime
+	OccurredAt          time.Time
+}
+
+type VerificationEventPublisher interface {
+	PublishSelfieStatusChanged(ctx context.Context, event SelfieStatusChangedEvent) error
+}
 
 type VerificationService struct {
 	repo    *repository.VerificationRepository
@@ -44,6 +79,7 @@ type VerificationService struct {
 	storage *storage.Client
 	ai      *aiclient.AIClient
 	digio   *aiclient.DigioClient
+	events  VerificationEventPublisher
 }
 
 type QuoteEligibilityRequest struct {
@@ -141,6 +177,10 @@ func NewVerificationService(repo *repository.VerificationRepository, cfg *config
 	return &VerificationService{repo: repo, cfg: cfg, storage: storageClient, ai: ai, digio: digio}
 }
 
+func (s *VerificationService) SetEventPublisher(publisher VerificationEventPublisher) {
+	s.events = publisher
+}
+
 func (s *VerificationService) GetSummary(ctx context.Context, userID uuid.UUID) (*models.UserVerificationSummary, error) {
 	if userID == uuid.Nil {
 		return nil, fmt.Errorf("user id is required")
@@ -179,6 +219,19 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 	}
 
 	now := time.Now().UTC()
+	summary, err := s.GetSummary(ctx, req.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if summary.SelfieCooldownUntil.Valid {
+		cooldownUntil := summary.SelfieCooldownUntil.Time.UTC()
+		if now.Before(cooldownUntil) {
+			return nil, &SelfieCooldownError{RetryAt: cooldownUntil}
+		}
+		if _, err := s.repo.ResetSelfieFailureWindow(ctx, req.UserID); err != nil {
+			return nil, err
+		}
+	}
 	metadataBytes, _ := json.Marshal(map[string]any{
 		"client_request_id":       req.ClientRequestID,
 		"liveness_mode":           selfieLivenessMode,
@@ -229,7 +282,7 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 			MaxVideoBytes:          s.cfg.Verification.SelfieVideoMaxBytes,
 			MinVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMinDuration / time.Millisecond),
 			MaxVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMaxDuration / time.Millisecond),
-			TargetVideoDurationMs:  int32(5 * time.Second / time.Millisecond),
+			TargetVideoDurationMs:  int32(10 * time.Second / time.Millisecond),
 			LocationRequired:       true,
 			ImageGeotagRequired:    true,
 			MlKitTelemetryRequired: true,
@@ -387,6 +440,45 @@ func (s *VerificationService) RefreshAttempt(ctx context.Context, attemptID uuid
 		return attempt, summary, summaryErr
 	}
 
+	return s.finalizeSelfieAttemptWithJob(ctx, attempt, job)
+}
+
+func (s *VerificationService) FinalizeSelfieAnalysisJob(ctx context.Context, jobID string) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {
+	jobID = strings.TrimSpace(jobID)
+	if jobID == "" {
+		return nil, nil, fmt.Errorf("selfie analysis job id is required")
+	}
+	attempt, err := s.repo.GetAttemptByProviderRequestID(ctx, models.ProviderVihiAI, jobID)
+	if err != nil || attempt == nil {
+		return attempt, nil, err
+	}
+	if attempt.VerificationType != models.VerificationTypeSelfieLiveness {
+		summary, summaryErr := s.GetSummary(ctx, attempt.UserID)
+		return attempt, summary, summaryErr
+	}
+	if attempt.Status != models.AttemptStatusProcessing {
+		summary, summaryErr := s.GetSummary(ctx, attempt.UserID)
+		if summaryErr != nil {
+			return attempt, summary, summaryErr
+		}
+		return attempt, summary, s.publishSelfieStatusChanged(ctx, attempt, summary, nullStringValue(attempt.FailureCode))
+	}
+	job, err := s.ai.GetSelfieLivenessAnalysisJob(ctx, jobID)
+	if err != nil {
+		return attempt, nil, err
+	}
+	if job.Status == "queued" || job.Status == "processing" {
+		summary, summaryErr := s.GetSummary(ctx, attempt.UserID)
+		return attempt, summary, summaryErr
+	}
+	return s.finalizeSelfieAttemptWithJob(ctx, attempt, job)
+}
+
+func (s *VerificationService) finalizeSelfieAttemptWithJob(
+	ctx context.Context,
+	attempt *models.VerificationAttempt,
+	job *aiclient.SelfieLivenessAnalysisJob,
+) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {
 	status := models.AttemptStatusRejected
 	summaryStatus := models.SummaryStatusRejected
 	failureCode := sql.NullString{String: "liveness_failed", Valid: true}
@@ -419,20 +511,74 @@ func (s *VerificationService) RefreshAttempt(ctx context.Context, attemptID uuid
 		"liveness_mode":           selfieLivenessMode,
 		"capture_profile_version": selfieCaptureProfileVersion,
 		"liveness_min_score":      s.cfg.AI.LivenessMinScore,
-		"selfie_verdict_source":   "vihi_ai_gemini_passive_mlkit_v2",
+		"selfie_verdict_source":   "vihi_ai_gemini_native_adaptive_v1",
 	})
-	attempt, err = s.repo.CompleteSelfieAttempt(ctx, attempt.ID, status, job.Score*100, failureCode, reason, metadata)
+	attempt, err := s.repo.CompleteSelfieAttempt(ctx, attempt.ID, status, job.Score*100, failureCode, reason, metadata)
 	if err != nil {
 		return nil, nil, err
 	}
 	verifiedAt := sql.NullTime{}
 	badge := models.BadgeStateNone
+	failedAttemptCount, cooldownUntil, err := s.selfieFailureWindowForOutcome(ctx, attempt.UserID, summaryStatus)
+	if err != nil {
+		return nil, nil, err
+	}
 	if summaryStatus == models.SummaryStatusVerified {
 		verifiedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
 		badge = models.BadgeStateSelfie
 	}
-	summary, err := s.repo.UpdateSelfieSummary(ctx, attempt.UserID, summaryStatus, attempt.ID, verifiedAt, badge)
-	return attempt, summary, err
+	summary, err := s.repo.UpdateSelfieSummaryWithFailureWindow(
+		ctx,
+		attempt.UserID,
+		summaryStatus,
+		attempt.ID,
+		verifiedAt,
+		badge,
+		failedAttemptCount,
+		cooldownUntil,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return attempt, summary, s.publishSelfieStatusChanged(ctx, attempt, summary, failureCode.String)
+}
+
+func (s *VerificationService) selfieFailureWindowForOutcome(ctx context.Context, userID uuid.UUID, summaryStatus string) (int, sql.NullTime, error) {
+	if summaryStatus == models.SummaryStatusVerified {
+		return 0, sql.NullTime{}, nil
+	}
+	summary, err := s.GetSummary(ctx, userID)
+	if err != nil {
+		return 0, sql.NullTime{}, err
+	}
+	failedCount := summary.SelfieFailedAttemptCount + 1
+	cooldownUntil := sql.NullTime{}
+	if failedCount >= s.cfg.Verification.SelfieFailureCooldownThreshold {
+		cooldownUntil = sql.NullTime{
+			Time:  time.Now().UTC().Add(s.cfg.Verification.SelfieFailureCooldownDuration),
+			Valid: true,
+		}
+	}
+	return failedCount, cooldownUntil, nil
+}
+
+func (s *VerificationService) publishSelfieStatusChanged(ctx context.Context, attempt *models.VerificationAttempt, summary *models.UserVerificationSummary, failureCode string) error {
+	if s.events == nil || attempt == nil || summary == nil {
+		return nil
+	}
+	status := summary.SelfieStatus
+	if strings.TrimSpace(status) == "" {
+		status = attempt.Status
+	}
+	return s.events.PublishSelfieStatusChanged(ctx, SelfieStatusChangedEvent{
+		EventID:             "selfie:" + attempt.ID.String() + ":" + status,
+		UserID:              attempt.UserID,
+		AttemptID:           attempt.ID,
+		Status:              status,
+		FailureCode:         failureCode,
+		SelfieCooldownUntil: summary.SelfieCooldownUntil,
+		OccurredAt:          time.Now().UTC(),
+	})
 }
 
 func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req QuoteEligibilityRequest) (*QuoteEligibilityDecision, error) {
@@ -546,11 +692,16 @@ func isValidSummaryStatus(status string) bool {
 }
 
 type selfieTelemetryPayload struct {
-	CaptureProfileVersion string                 `json:"capture_profile_version"`
-	LivenessMode          string                 `json:"liveness_mode"`
-	Capture               selfieTelemetryCapture `json:"capture"`
-	Summary               selfieTelemetrySummary `json:"summary"`
-	Frames                []selfieTelemetryFrame `json:"frames"`
+	CaptureProfileVersion  string                 `json:"capture_profile_version"`
+	LivenessMode           string                 `json:"liveness_mode"`
+	CaptureMode            string                 `json:"capture_mode"`
+	CaptureQualityProfile  string                 `json:"capture_quality_profile"`
+	ParallelMLKitSupported bool                   `json:"parallel_mlkit_supported"`
+	FallbackReason         string                 `json:"fallback_reason"`
+	Capture                selfieTelemetryCapture `json:"capture"`
+	Summary                selfieTelemetrySummary `json:"summary"`
+	Precheck               selfieTelemetrySection `json:"precheck"`
+	Recording              selfieTelemetrySection `json:"recording"`
 }
 
 type selfieTelemetryCapture struct {
@@ -564,6 +715,12 @@ type selfieTelemetrySummary struct {
 	AcceptableFrameRatio float64 `json:"acceptable_frame_ratio"`
 	BlinkCount           int     `json:"blink_count"`
 	PassiveMotionScore   float64 `json:"passive_motion_score"`
+}
+
+type selfieTelemetrySection struct {
+	SampleCount int                    `json:"sample_count"`
+	Summary     selfieTelemetrySummary `json:"summary"`
+	Samples     []selfieTelemetryFrame `json:"samples"`
 }
 
 type selfieTelemetryFrame struct {
@@ -603,6 +760,17 @@ func (s *VerificationService) validateSelfieTelemetry(req SubmitSelfieRequest) e
 	if payload.LivenessMode != selfieLivenessMode {
 		return fmt.Errorf("unsupported selfie liveness mode")
 	}
+	switch payload.CaptureMode {
+	case "parallel_mlkit", "precheck_only_backend_validation":
+	default:
+		return fmt.Errorf("unsupported selfie capture mode")
+	}
+	if strings.TrimSpace(payload.CaptureQualityProfile) == "" || payload.CaptureQualityProfile == "unknown" {
+		return fmt.Errorf("selfie capture quality profile is required")
+	}
+	if payload.CaptureMode == "parallel_mlkit" && !payload.ParallelMLKitSupported {
+		return fmt.Errorf("parallel ML Kit support flag is inconsistent")
+	}
 
 	captureStarted := time.Unix(req.ClientCaptureStartedAt, 0).UTC()
 	captureCompleted := time.Unix(req.ClientCaptureCompletedAt, 0).UTC()
@@ -627,54 +795,82 @@ func (s *VerificationService) validateSelfieTelemetry(req SubmitSelfieRequest) e
 		return fmt.Errorf("telemetry capture completion timestamp mismatch")
 	}
 
-	sampleCount := payload.Summary.SampleCount
-	if sampleCount == 0 {
-		sampleCount = len(payload.Frames)
+	precheckCount := telemetrySectionSampleCount(payload.Precheck)
+	if precheckCount < 3 {
+		return fmt.Errorf("ML Kit precheck telemetry has too few samples")
 	}
-	if sampleCount < 8 {
-		return fmt.Errorf("ML Kit telemetry has too few samples")
-	}
-	if len(payload.Frames) > 0 && len(payload.Frames) < 8 {
-		return fmt.Errorf("ML Kit telemetry has too few frame samples")
-	}
-
-	oneFaceRatio, acceptableRatio, passiveMotionScore, err := deriveSelfieTelemetryRatios(payload)
+	precheckOneFaceRatio, precheckAcceptableRatio, _, err := deriveSelfieTelemetryRatios(payload.Precheck, false)
 	if err != nil {
 		return err
 	}
-	if payload.Summary.OneFaceRatio > 0 {
-		oneFaceRatio = payload.Summary.OneFaceRatio
+	if payload.Precheck.Summary.OneFaceRatio > 0 {
+		precheckOneFaceRatio = payload.Precheck.Summary.OneFaceRatio
 	}
-	if payload.Summary.AcceptableFrameRatio > 0 {
-		acceptableRatio = payload.Summary.AcceptableFrameRatio
+	if payload.Precheck.Summary.AcceptableFrameRatio > 0 {
+		precheckAcceptableRatio = payload.Precheck.Summary.AcceptableFrameRatio
 	}
-	if payload.Summary.PassiveMotionScore > 0 {
-		passiveMotionScore = payload.Summary.PassiveMotionScore
+	if precheckOneFaceRatio < 0.70 {
+		return fmt.Errorf("ML Kit precheck telemetry does not show one face for enough samples")
 	}
-	if oneFaceRatio < 0.70 {
-		return fmt.Errorf("ML Kit telemetry does not show one face for enough of the capture")
+	if precheckAcceptableRatio < 0.55 {
+		return fmt.Errorf("ML Kit precheck telemetry does not show acceptable framing")
 	}
-	if acceptableRatio < 0.55 {
-		return fmt.Errorf("ML Kit telemetry does not show acceptable framing for enough of the capture")
+
+	recordingCount := telemetrySectionSampleCount(payload.Recording)
+	if payload.CaptureMode == "parallel_mlkit" {
+		if recordingCount < 8 {
+			return fmt.Errorf("ML Kit recording telemetry has too few samples")
+		}
+		recordingOneFaceRatio, recordingAcceptableRatio, _, err := deriveSelfieTelemetryRatios(payload.Recording, true)
+		if err != nil {
+			return err
+		}
+		if payload.Recording.Summary.OneFaceRatio > 0 {
+			recordingOneFaceRatio = payload.Recording.Summary.OneFaceRatio
+		}
+		if len(payload.Recording.Samples) == 0 && payload.Recording.Summary.AcceptableFrameRatio > 0 {
+			recordingAcceptableRatio = payload.Recording.Summary.AcceptableFrameRatio
+		}
+		if recordingOneFaceRatio < 0.85 {
+			return fmt.Errorf("ML Kit recording telemetry does not show one face for enough of the capture")
+		}
+		if recordingAcceptableRatio < 0.70 {
+			return fmt.Errorf("ML Kit recording telemetry does not show acceptable framing for enough of the capture")
+		}
+	} else if recordingCount > 0 {
+		if _, _, _, err := deriveSelfieTelemetryRatios(payload.Recording, true); err != nil {
+			return err
+		}
 	}
-	if payload.Summary.BlinkCount <= 0 && passiveMotionScore < 0.05 {
-		return fmt.Errorf("ML Kit telemetry does not show enough passive liveness evidence")
+
+	if payload.CaptureMode == "precheck_only_backend_validation" && strings.TrimSpace(payload.FallbackReason) == "" {
+		return fmt.Errorf("selfie fallback reason is required when parallel capture is not used")
 	}
 	return nil
 }
 
-func deriveSelfieTelemetryRatios(payload selfieTelemetryPayload) (oneFaceRatio float64, acceptableRatio float64, passiveMotionScore float64, err error) {
-	if len(payload.Frames) == 0 {
-		return payload.Summary.OneFaceRatio, payload.Summary.AcceptableFrameRatio, payload.Summary.PassiveMotionScore, nil
+func telemetrySectionSampleCount(section selfieTelemetrySection) int {
+	if section.SampleCount > 0 {
+		return section.SampleCount
+	}
+	if section.Summary.SampleCount > 0 {
+		return section.Summary.SampleCount
+	}
+	return len(section.Samples)
+}
+
+func deriveSelfieTelemetryRatios(section selfieTelemetrySection, relaxedRecordingFraming bool) (oneFaceRatio float64, acceptableRatio float64, passiveMotionScore float64, err error) {
+	if len(section.Samples) == 0 {
+		return section.Summary.OneFaceRatio, section.Summary.AcceptableFrameRatio, section.Summary.PassiveMotionScore, nil
 	}
 
 	oneFaceFrames := 0
 	acceptableFrames := 0
-	minYaw, maxYaw := payload.Frames[0].Yaw, payload.Frames[0].Yaw
-	minPitch, maxPitch := payload.Frames[0].Pitch, payload.Frames[0].Pitch
-	minRoll, maxRoll := payload.Frames[0].Roll, payload.Frames[0].Roll
+	minYaw, maxYaw := section.Samples[0].Yaw, section.Samples[0].Yaw
+	minPitch, maxPitch := section.Samples[0].Pitch, section.Samples[0].Pitch
+	minRoll, maxRoll := section.Samples[0].Roll, section.Samples[0].Roll
 	lastTimestamp := int64(-1)
-	for _, frame := range payload.Frames {
+	for _, frame := range section.Samples {
 		timestamp := frame.TMS
 		if timestamp == 0 {
 			timestamp = frame.TimestampMS
@@ -690,14 +886,16 @@ func deriveSelfieTelemetryRatios(payload selfieTelemetryPayload) (oneFaceRatio f
 		if frame.FaceCount == 1 {
 			oneFaceFrames++
 		}
-		if frame.Acceptable || isAcceptableSelfieFrame(frame) {
+		if frame.Acceptable ||
+			isAcceptableSelfieFrame(frame) ||
+			(relaxedRecordingFraming && isUsableSelfieRecordingFrame(frame)) {
 			acceptableFrames++
 		}
 		minYaw, maxYaw = minFloat(minYaw, frame.Yaw), maxFloat(maxYaw, frame.Yaw)
 		minPitch, maxPitch = minFloat(minPitch, frame.Pitch), maxFloat(maxPitch, frame.Pitch)
 		minRoll, maxRoll = minFloat(minRoll, frame.Roll), maxFloat(maxRoll, frame.Roll)
 	}
-	total := float64(len(payload.Frames))
+	total := float64(len(section.Samples))
 	motionDegrees := (maxYaw - minYaw) + (maxPitch - minPitch) + (maxRoll - minRoll)
 	return float64(oneFaceFrames) / total, float64(acceptableFrames) / total, minFloat(1, motionDegrees/30), nil
 }
@@ -705,12 +903,23 @@ func deriveSelfieTelemetryRatios(payload selfieTelemetryPayload) (oneFaceRatio f
 func isAcceptableSelfieFrame(frame selfieTelemetryFrame) bool {
 	return frame.FaceCount == 1 &&
 		frame.FaceWidthRatio >= 0.18 &&
-		frame.FaceWidthRatio <= 0.78 &&
+		frame.FaceWidthRatio <= 0.84 &&
 		absFloat(frame.CenterOffsetX) <= 0.40 &&
 		absFloat(frame.CenterOffsetY) <= 0.45 &&
 		absFloat(frame.Yaw) <= 35 &&
 		absFloat(frame.Pitch) <= 30 &&
 		absFloat(frame.Roll) <= 25
+}
+
+func isUsableSelfieRecordingFrame(frame selfieTelemetryFrame) bool {
+	return frame.FaceCount == 1 &&
+		frame.FaceWidthRatio >= 0.10 &&
+		frame.FaceWidthRatio <= 1.35 &&
+		absFloat(frame.CenterOffsetX) <= 0.92 &&
+		absFloat(frame.CenterOffsetY) <= 0.92 &&
+		absFloat(frame.Yaw) <= 55 &&
+		absFloat(frame.Pitch) <= 55 &&
+		absFloat(frame.Roll) <= 55
 }
 
 func absInt64(value int64) int64 {
