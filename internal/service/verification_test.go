@@ -82,6 +82,35 @@ func TestValidateSelfieTelemetryAcceptsCloseVisibleRecordingFrames(t *testing.T)
 	}
 }
 
+func TestDigioPhoneCustomerIdentifierNormalizesIndianNumbers(t *testing.T) {
+	tests := []struct {
+		name  string
+		phone string
+		want  string
+	}{
+		{name: "e164", phone: "+917524819444", want: "7524819444"},
+		{name: "spaced e164", phone: "+91 75248 19444", want: "7524819444"},
+		{name: "local national", phone: "7524819444", want: "7524819444"},
+		{name: "leading zero", phone: "07524819444", want: "7524819444"},
+		{name: "country code without plus", phone: "917524819444", want: "7524819444"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := digioPhoneCustomerIdentifier(tt.phone); got != tt.want {
+				t.Fatalf("digioPhoneCustomerIdentifier(%q) = %q, want %q", tt.phone, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDigioPhoneCustomerIdentifierKeepsUnknownFormat(t *testing.T) {
+	phone := "+66123456789"
+	if got := digioPhoneCustomerIdentifier(phone); got != phone {
+		t.Fatalf("digioPhoneCustomerIdentifier(%q) = %q, want original", phone, got)
+	}
+}
+
 func testVerificationService() *VerificationService {
 	return &VerificationService{
 		cfg: &config.Config{

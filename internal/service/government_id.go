@@ -773,7 +773,7 @@ func (s *VerificationService) governmentIDUserContact(ctx context.Context, userI
 		contact.DisplayName = "ViHi user"
 	}
 	if phone := strings.TrimSpace(user.Phone); phone != "" {
-		contact.CustomerIdentifier = phone
+		contact.CustomerIdentifier = digioPhoneCustomerIdentifier(phone)
 		contact.IdentifierType = "phone"
 		return contact, nil
 	}
@@ -786,6 +786,32 @@ func (s *VerificationService) governmentIDUserContact(ctx context.Context, userI
 }
 
 var digioReferenceSanitizer = regexp.MustCompile(`[^0-9A-Za-z_\-/]`)
+
+func digioPhoneCustomerIdentifier(phone string) string {
+	trimmed := strings.TrimSpace(phone)
+	digits := digitString(trimmed)
+	if len(digits) == 10 {
+		return digits
+	}
+	if len(digits) == 11 && strings.HasPrefix(digits, "0") {
+		return digits[1:]
+	}
+	if len(digits) == 12 && strings.HasPrefix(digits, "91") {
+		return digits[2:]
+	}
+	return trimmed
+}
+
+func digitString(value string) string {
+	var builder strings.Builder
+	builder.Grow(len(value))
+	for _, r := range value {
+		if r >= '0' && r <= '9' {
+			builder.WriteRune(r)
+		}
+	}
+	return builder.String()
+}
 
 func digioSafeReference(value string) string {
 	cleaned := digioReferenceSanitizer.ReplaceAllString(strings.TrimSpace(value), "_")
