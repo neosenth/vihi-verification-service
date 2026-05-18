@@ -18,6 +18,7 @@ const (
 	cloudEventTypeAICompleted         = "ai.analysis.completed"
 	cloudEventTypeAIFailed            = "ai.analysis.failed"
 	cloudEventTypeSelfieStatusChanged = "vihi.verification.selfie.status_changed"
+	cloudEventTypeGovIDStatusChanged  = "vihi.verification.government_id.status_changed"
 	cloudEventSourceVerification      = "vihi-verification-service"
 	verificationIdentityDeepLink      = "vihi://settings/identity-verification"
 )
@@ -55,6 +56,19 @@ type selfieStatusChangedData struct {
 	DeepLink            string `json:"deep_link"`
 	Route               string `json:"route"`
 	OccurredAt          int64  `json:"occurred_at"`
+}
+
+type governmentIDStatusChangedData struct {
+	EventID          string `json:"event_id"`
+	UserID           string `json:"user_id"`
+	AttemptID        string `json:"attempt_id"`
+	VerificationType string `json:"verification_type"`
+	DocumentType     string `json:"document_type"`
+	Status           string `json:"status"`
+	FailureCode      string `json:"failure_code,omitempty"`
+	DeepLink         string `json:"deep_link"`
+	Route            string `json:"route"`
+	OccurredAt       int64  `json:"occurred_at"`
 }
 
 func NewNATSBridge(cfg config.NATSConfig, verificationService *service.VerificationService) *NATSBridge {
@@ -162,6 +176,50 @@ func (b *NATSBridge) PublishSelfieStatusChanged(ctx context.Context, event servi
 	return nil
 }
 
+func (b *NATSBridge) PublishGovernmentIDStatusChanged(ctx context.Context, event service.GovernmentIDStatusChangedEvent) error {
+	if b == nil || b.js == nil {
+		return nil
+	}
+	occurredAt := event.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = time.Now().UTC()
+	}
+	documentType := strings.TrimSpace(event.DocumentType)
+	if documentType == "" {
+		documentType = models.DocumentTypeAadhaar
+	}
+	payload, err := json.Marshal(cloudEventEnvelope{
+		SpecVersion: "1.0",
+		Type:        cloudEventTypeGovIDStatusChanged,
+		Source:      cloudEventSourceVerification,
+		ID:          event.EventID,
+		Time:        occurredAt.UTC().Format(time.RFC3339),
+		Data: mustMarshalRaw(governmentIDStatusChangedData{
+			EventID:          event.EventID,
+			UserID:           event.UserID.String(),
+			AttemptID:        event.AttemptID.String(),
+			VerificationType: models.VerificationTypeGovernmentID,
+			DocumentType:     documentType,
+			Status:           event.Status,
+			FailureCode:      event.FailureCode,
+			DeepLink:         verificationIdentityDeepLink,
+			Route:            "identity_verification",
+			OccurredAt:       occurredAt.UTC().Unix(),
+		}),
+	})
+	if err != nil {
+		return fmt.Errorf("marshal government ID status event: %w", err)
+	}
+	if _, err := b.js.Publish(
+		strings.TrimSpace(b.cfg.Subjects.VerificationEvents),
+		payload,
+		nats.MsgId(event.EventID),
+	); err != nil {
+		return fmt.Errorf("publish government ID status event: %w", err)
+	}
+	return nil
+}
+
 func (b *NATSBridge) consumeAIEvents(ctx context.Context) {
 	log.Printf("[verification-events] consuming subject=%s", b.cfg.Subjects.AIEvents)
 	for {
@@ -205,11 +263,16 @@ func (b *NATSBridge) handleAIEvent(ctx context.Context, payload []byte) error {
 	if err := json.Unmarshal(ce.Data, &data); err != nil {
 		return fmt.Errorf("unmarshal AI event data: %w", err)
 	}
-	if data.JobType != models.VerificationTypeSelfieLiveness {
+	switch data.JobType {
+	case models.VerificationTypeSelfieLiveness:
+		_, _, err := b.service.FinalizeSelfieAnalysisJob(ctx, data.JobID)
+		return err
+	case "government_id_face_match":
+		_, _, err := b.service.FinalizeGovernmentIDFaceMatchJob(ctx, data.JobID)
+		return err
+	default:
 		return nil
 	}
-	_, _, err := b.service.FinalizeSelfieAnalysisJob(ctx, data.JobID)
-	return err
 }
 
 func streamForSubject(subject string) (string, error) {

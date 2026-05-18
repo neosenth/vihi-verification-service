@@ -1,8 +1,10 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -166,6 +168,58 @@ func (c *Client) DeleteObject(ctx context.Context, key string) error {
 	return nil
 }
 
+func (c *Client) PutVerificationArtifact(
+	ctx context.Context,
+	attemptID uuid.UUID,
+	artifactType string,
+	contentType string,
+	body []byte,
+) (*models.VerificationArtifact, error) {
+	if len(body) == 0 {
+		return nil, fmt.Errorf("artifact body is required")
+	}
+	normalizedType := strings.ToLower(strings.TrimSpace(artifactType))
+	normalizedContentType, extension, err := validateArtifactContentType(normalizedType, contentType)
+	if err != nil {
+		return nil, err
+	}
+	prefix, err := artifactKeyPrefix(normalizedType)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	objectKey := fmt.Sprintf(
+		"%s/%d/%02d/%s/%s-%s%s",
+		prefix,
+		now.Year(),
+		now.Month(),
+		attemptID.String(),
+		normalizedType,
+		uuid.New().String(),
+		extension,
+	)
+	_, err = c.s3Client.PutObject(ctx, &awss3.PutObjectInput{
+		Bucket:        aws.String(c.bucket),
+		Key:           aws.String(objectKey),
+		Body:          bytes.NewReader(body),
+		ContentLength: aws.Int64(int64(len(body))),
+		ContentType:   aws.String(normalizedContentType),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("put verification artifact: %w", err)
+	}
+	hash := sha256.Sum256(body)
+	return &models.VerificationArtifact{
+		ArtifactType:    normalizedType,
+		StorageProvider: "cloudflare_r2",
+		Bucket:          c.bucket,
+		ObjectKey:       objectKey,
+		ContentType:     sql.NullString{String: normalizedContentType, Valid: true},
+		ByteSize:        sql.NullInt64{Int64: int64(len(body)), Valid: true},
+		SHA256Hex:       sql.NullString{String: hex.EncodeToString(hash[:]), Valid: true},
+	}, nil
+}
+
 func (c *Client) SHA256Hex(ctx context.Context, key string, maxBytes int64) (string, int64, error) {
 	if maxBytes <= 0 {
 		return "", 0, fmt.Errorf("max bytes must be positive")
@@ -204,7 +258,8 @@ func artifactKeyPrefix(artifactType string) (string, error) {
 		return "verification/selfie", nil
 	case models.ArtifactTypeProviderRequest,
 		models.ArtifactTypeProviderResponse,
-		models.ArtifactTypeDigiLockerDocument:
+		models.ArtifactTypeDigiLockerDocument,
+		models.ArtifactTypeAadhaarPortrait:
 		return "verification/provider/digio", nil
 	default:
 		return "", fmt.Errorf("unsupported artifact type %q", artifactType)
@@ -248,6 +303,11 @@ func allowedArtifactContentTypes(artifactType string) map[string]string {
 			"application/json": ".json",
 			"image/jpeg":       ".jpg",
 			"image/png":        ".png",
+		}
+	case models.ArtifactTypeAadhaarPortrait:
+		return map[string]string{
+			"image/jpeg": ".jpg",
+			"image/png":  ".png",
 		}
 	default:
 		return nil

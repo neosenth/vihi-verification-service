@@ -35,6 +35,22 @@ type CreateSelfieLivenessAnalysisJobRequest struct {
 	CaptureProfileVersion    string
 }
 
+type CreateGovernmentIDFaceMatchJobRequest struct {
+	AttemptID                 string
+	UserID                    string
+	SelfieArtifactID          string
+	AadhaarPortraitArtifactID string
+	SelfieBucket              string
+	SelfieObjectKey           string
+	AadhaarPortraitBucket     string
+	AadhaarPortraitObjectKey  string
+	Provider                  string
+	MinSimilarity             float64
+	MetadataJSON              string
+	ClientRequestID           string
+	ForceRerun                bool
+}
+
 type SelfieLivenessAnalysisJob struct {
 	ID                string
 	Status            string
@@ -45,6 +61,20 @@ type SelfieLivenessAnalysisJob struct {
 	FailureCode       string
 	FailureReasons    []string
 	ErrorMessage      string
+}
+
+type GovernmentIDFaceMatchJob struct {
+	ID                    string
+	Status                string
+	Decision              string
+	Similarity            float64
+	SelfieFaceCount       int
+	AadhaarFaceCount      int
+	SelfieFaceConfidence  float64
+	AadhaarFaceConfidence float64
+	FailureCode           string
+	FailureReasons        []string
+	ErrorMessage          string
 }
 
 type AIClient struct {
@@ -104,6 +134,46 @@ func (c *AIClient) GetSelfieLivenessAnalysisJob(ctx context.Context, jobID strin
 	return selfieAnalysisJobFromProto(resp.Msg.GetJob()), nil
 }
 
+func (c *AIClient) CreateGovernmentIDFaceMatchJob(ctx context.Context, req CreateGovernmentIDFaceMatchJobRequest) (*GovernmentIDFaceMatchJob, error) {
+	if c == nil {
+		return nil, fmt.Errorf("ai client is nil")
+	}
+	connectReq := connect.NewRequest(&aiv1.CreateGovernmentIdFaceMatchJobRequest{
+		AttemptId:                 req.AttemptID,
+		UserId:                    req.UserID,
+		SelfieArtifactId:          req.SelfieArtifactID,
+		AadhaarPortraitArtifactId: req.AadhaarPortraitArtifactID,
+		SelfieS3Bucket:            req.SelfieBucket,
+		SelfieS3Key:               req.SelfieObjectKey,
+		AadhaarPortraitS3Bucket:   req.AadhaarPortraitBucket,
+		AadhaarPortraitS3Key:      req.AadhaarPortraitObjectKey,
+		Provider:                  req.Provider,
+		MinSimilarity:             req.MinSimilarity,
+		MetadataJson:              req.MetadataJSON,
+		ClientRequestId:           req.ClientRequestID,
+		ForceRerun:                req.ForceRerun,
+	})
+	c.addHeaders(connectReq)
+	resp, err := c.client.CreateGovernmentIdFaceMatchJob(ctx, connectReq)
+	if err != nil {
+		return nil, fmt.Errorf("create government ID face match job: %w", err)
+	}
+	return governmentIDFaceMatchJobFromProto(resp.Msg.GetJob()), nil
+}
+
+func (c *AIClient) GetGovernmentIDFaceMatchJob(ctx context.Context, jobID string) (*GovernmentIDFaceMatchJob, error) {
+	if c == nil {
+		return nil, fmt.Errorf("ai client is nil")
+	}
+	connectReq := connect.NewRequest(&aiv1.GetGovernmentIdFaceMatchJobRequest{JobId: jobID})
+	c.addHeaders(connectReq)
+	resp, err := c.client.GetGovernmentIdFaceMatchJob(ctx, connectReq)
+	if err != nil {
+		return nil, fmt.Errorf("get government ID face match job: %w", err)
+	}
+	return governmentIDFaceMatchJobFromProto(resp.Msg.GetJob()), nil
+}
+
 func (c *AIClient) addHeaders(req interface{ Header() http.Header }) {
 	req.Header().Set(aiServiceNameHeader, aiServiceCallerName)
 	req.Header().Set(aiServiceTokenHeader, c.token)
@@ -124,6 +194,29 @@ func selfieAnalysisJobFromProto(job *aiv1.SelfieLivenessAnalysisJob) *SelfieLive
 		out.Score = float64(result.GetScore())
 		out.FaceCount = int(result.GetFaceCount())
 		out.LivenessCompleted = result.GetLivenessCompleted()
+		out.FailureCode = result.GetFailureCode()
+		out.FailureReasons = append([]string(nil), result.GetFailureReasons()...)
+	}
+	return out
+}
+
+func governmentIDFaceMatchJobFromProto(job *aiv1.GovernmentIdFaceMatchJob) *GovernmentIDFaceMatchJob {
+	if job == nil {
+		return nil
+	}
+	out := &GovernmentIDFaceMatchJob{
+		ID:           job.GetId(),
+		Status:       governmentIDFaceMatchStatusToString(job.GetStatus()),
+		ErrorMessage: job.GetErrorMessage(),
+	}
+	result := job.GetResult()
+	if result != nil {
+		out.Decision = governmentIDFaceMatchDecisionToString(result.GetDecision())
+		out.Similarity = result.GetSimilarity()
+		out.SelfieFaceCount = int(result.GetSelfieFaceCount())
+		out.AadhaarFaceCount = int(result.GetAadhaarFaceCount())
+		out.SelfieFaceConfidence = result.GetSelfieFaceConfidence()
+		out.AadhaarFaceConfidence = result.GetAadhaarFaceConfidence()
 		out.FailureCode = result.GetFailureCode()
 		out.FailureReasons = append([]string(nil), result.GetFailureReasons()...)
 	}
@@ -152,6 +245,34 @@ func selfieDecisionToString(decision aiv1.SelfieLivenessAnalysisDecision) string
 	case aiv1.SelfieLivenessAnalysisDecision_SELFIE_LIVENESS_ANALYSIS_DECISION_PASS:
 		return "pass"
 	case aiv1.SelfieLivenessAnalysisDecision_SELFIE_LIVENESS_ANALYSIS_DECISION_FAIL:
+		return "fail"
+	default:
+		return ""
+	}
+}
+
+func governmentIDFaceMatchStatusToString(status aiv1.GovernmentIdFaceMatchJobStatus) string {
+	switch status {
+	case aiv1.GovernmentIdFaceMatchJobStatus_GOVERNMENT_ID_FACE_MATCH_JOB_STATUS_QUEUED:
+		return "queued"
+	case aiv1.GovernmentIdFaceMatchJobStatus_GOVERNMENT_ID_FACE_MATCH_JOB_STATUS_PROCESSING:
+		return "processing"
+	case aiv1.GovernmentIdFaceMatchJobStatus_GOVERNMENT_ID_FACE_MATCH_JOB_STATUS_SUCCEEDED:
+		return "succeeded"
+	case aiv1.GovernmentIdFaceMatchJobStatus_GOVERNMENT_ID_FACE_MATCH_JOB_STATUS_FAILED:
+		return "failed"
+	case aiv1.GovernmentIdFaceMatchJobStatus_GOVERNMENT_ID_FACE_MATCH_JOB_STATUS_CANCELLED:
+		return "cancelled"
+	default:
+		return "unspecified"
+	}
+}
+
+func governmentIDFaceMatchDecisionToString(decision aiv1.GovernmentIdFaceMatchDecision) string {
+	switch decision {
+	case aiv1.GovernmentIdFaceMatchDecision_GOVERNMENT_ID_FACE_MATCH_DECISION_PASS:
+		return "pass"
+	case aiv1.GovernmentIdFaceMatchDecision_GOVERNMENT_ID_FACE_MATCH_DECISION_FAIL:
 		return "fail"
 	default:
 		return ""

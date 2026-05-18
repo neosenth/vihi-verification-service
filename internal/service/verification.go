@@ -69,8 +69,19 @@ type SelfieStatusChangedEvent struct {
 	OccurredAt          time.Time
 }
 
+type GovernmentIDStatusChangedEvent struct {
+	EventID      string
+	UserID       uuid.UUID
+	AttemptID    uuid.UUID
+	Status       string
+	FailureCode  string
+	DocumentType string
+	OccurredAt   time.Time
+}
+
 type VerificationEventPublisher interface {
 	PublishSelfieStatusChanged(ctx context.Context, event SelfieStatusChangedEvent) error
+	PublishGovernmentIDStatusChanged(ctx context.Context, event GovernmentIDStatusChangedEvent) error
 }
 
 type VerificationService struct {
@@ -79,6 +90,7 @@ type VerificationService struct {
 	storage *storage.Client
 	ai      *aiclient.AIClient
 	digio   *aiclient.DigioClient
+	user    *aiclient.UserClient
 	events  VerificationEventPublisher
 }
 
@@ -173,8 +185,12 @@ type DigioWebhookResult struct {
 	Processed    bool
 }
 
-func NewVerificationService(repo *repository.VerificationRepository, cfg *config.Config, storageClient *storage.Client, ai *aiclient.AIClient, digio *aiclient.DigioClient) *VerificationService {
-	return &VerificationService{repo: repo, cfg: cfg, storage: storageClient, ai: ai, digio: digio}
+func NewVerificationService(repo *repository.VerificationRepository, cfg *config.Config, storageClient *storage.Client, ai *aiclient.AIClient, digio *aiclient.DigioClient, user ...*aiclient.UserClient) *VerificationService {
+	var userClient *aiclient.UserClient
+	if len(user) > 0 {
+		userClient = user[0]
+	}
+	return &VerificationService{repo: repo, cfg: cfg, storage: storageClient, ai: ai, digio: digio, user: userClient}
 }
 
 func (s *VerificationService) SetEventPublisher(publisher VerificationEventPublisher) {

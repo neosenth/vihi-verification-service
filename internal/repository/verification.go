@@ -105,6 +105,23 @@ func (r *VerificationRepository) GetAttemptByProviderRequestID(ctx context.Conte
 	return attempt, nil
 }
 
+func (r *VerificationRepository) GetAttemptByAnalysisJobID(ctx context.Context, analysisJobID string) (*models.VerificationAttempt, error) {
+	attempt := &models.VerificationAttempt{}
+	query := `
+		SELECT *
+		FROM verification_attempts
+		WHERE analysis_job_id = $1
+		ORDER BY created_at DESC
+		LIMIT 1`
+	if err := r.db.GetContext(ctx, attempt, query, analysisJobID); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get verification attempt by analysis job id: %w", err)
+	}
+	return attempt, nil
+}
+
 func (r *VerificationRepository) GetLatestAttempt(ctx context.Context, userID uuid.UUID, verificationType string) (*models.VerificationAttempt, error) {
 	attempt := &models.VerificationAttempt{}
 	query := `
@@ -156,6 +173,32 @@ func (r *VerificationRepository) UpdateAttemptProcessing(ctx context.Context, id
 			return nil, nil
 		}
 		return nil, fmt.Errorf("update verification attempt processing: %w", err)
+	}
+	return attempt, nil
+}
+
+func (r *VerificationRepository) UpdateAttemptAnalysisJob(
+	ctx context.Context,
+	id uuid.UUID,
+	status string,
+	analysisJobID string,
+	metadata string,
+) (*models.VerificationAttempt, error) {
+	ensureJSONObject(&metadata)
+	query := `
+		UPDATE verification_attempts
+		SET status = $2,
+		    analysis_job_id = NULLIF($3, ''),
+		    metadata = CAST($4 AS jsonb),
+		    updated_at = NOW()
+		WHERE id = $1
+		RETURNING *`
+	attempt := &models.VerificationAttempt{}
+	if err := r.db.GetContext(ctx, attempt, query, id, status, analysisJobID, metadata); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("update verification attempt analysis job: %w", err)
 	}
 	return attempt, nil
 }
@@ -519,6 +562,34 @@ func (r *VerificationRepository) ListArtifactsByAttemptID(ctx context.Context, a
 		return nil, fmt.Errorf("list verification artifacts by attempt id: %w", err)
 	}
 	return artifacts, nil
+}
+
+func (r *VerificationRepository) GetLatestVerifiedArtifactByUserAndType(
+	ctx context.Context,
+	userID uuid.UUID,
+	verificationType string,
+	artifactType string,
+) (*models.VerificationArtifact, error) {
+	artifact := &models.VerificationArtifact{}
+	query := `
+		SELECT artifact.*
+		FROM verification_artifacts artifact
+		JOIN verification_attempts attempt ON attempt.id = artifact.attempt_id
+		WHERE artifact.user_id = $1
+		  AND attempt.user_id = $1
+		  AND attempt.verification_type = $2
+		  AND attempt.status = 'verified'
+		  AND artifact.artifact_type = $3
+		  AND artifact.deleted_at IS NULL
+		ORDER BY artifact.created_at DESC
+		LIMIT 1`
+	if err := r.db.GetContext(ctx, artifact, query, userID, verificationType, artifactType); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get latest verified artifact by user and type: %w", err)
+	}
+	return artifact, nil
 }
 
 func (r *VerificationRepository) ListArtifactsDueForDeletion(ctx context.Context, limit int) ([]models.VerificationArtifact, error) {

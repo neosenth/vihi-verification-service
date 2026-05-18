@@ -35,6 +35,7 @@ const (
 	ArtifactTypeProviderResponse       = "provider_response"
 	ArtifactTypeLivenessAnalysisReport = "liveness_analysis_report"
 	ArtifactTypeDigiLockerDocument     = "digilocker_document"
+	ArtifactTypeAadhaarPortrait        = "aadhaar_portrait"
 
 	DocumentTypeAadhaar = "aadhaar"
 
@@ -57,6 +58,7 @@ type VerificationAttempt struct {
 	ProviderWorkflowID    sql.NullString  `db:"provider_workflow_id"`
 	ProviderURL           sql.NullString  `db:"provider_url"`
 	ProviderURLExpiresAt  sql.NullTime    `db:"provider_url_expires_at"`
+	AnalysisJobID         sql.NullString  `db:"analysis_job_id"`
 	Score                 sql.NullFloat64 `db:"score"`
 	DocumentType          sql.NullString  `db:"document_type"`
 	SubjectIdentifierHMAC sql.NullString  `db:"subject_identifier_hmac"`

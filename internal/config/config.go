@@ -16,6 +16,7 @@ type Config struct {
 	ArtifactStorage ArtifactStorageConfig
 	Digio           DigioConfig
 	AI              AIConfig
+	User            UserConfig
 	Verification    VerificationConfig
 	NATS            NATSConfig
 }
@@ -65,10 +66,16 @@ type DigioConfig struct {
 }
 
 type AIConfig struct {
-	BaseURL          string
-	InternalAPIToken string
-	Timeout          time.Duration
-	LivenessMinScore float64
+	BaseURL                            string
+	InternalAPIToken                   string
+	Timeout                            time.Duration
+	LivenessMinScore                   float64
+	GovernmentIDFaceMatchMinSimilarity float64
+}
+
+type UserConfig struct {
+	BaseURL string
+	Timeout time.Duration
 }
 
 type VerificationConfig struct {
@@ -151,10 +158,15 @@ func Load() (*Config, error) {
 			LivenessMinScore:       getEnvAsInt("DIGIO_LIVENESS_MIN_SCORE", 75),
 		},
 		AI: AIConfig{
-			BaseURL:          getEnv("AI_SERVICE_URL", "http://localhost:8013"),
-			InternalAPIToken: getEnv("AI_INTERNAL_API_TOKEN", ""),
-			Timeout:          getEnvAsDuration("AI_SERVICE_TIMEOUT", 5*time.Second),
-			LivenessMinScore: getEnvAsFloat64("VIHI_LIVENESS_MIN_SCORE", 0.80),
+			BaseURL:                            getEnv("AI_SERVICE_URL", "http://localhost:8013"),
+			InternalAPIToken:                   getEnv("AI_INTERNAL_API_TOKEN", ""),
+			Timeout:                            getEnvAsDuration("AI_SERVICE_TIMEOUT", 5*time.Second),
+			LivenessMinScore:                   getEnvAsFloat64("VIHI_LIVENESS_MIN_SCORE", 0.80),
+			GovernmentIDFaceMatchMinSimilarity: getEnvAsFloat64("FACE_MATCH_MIN_SIMILARITY", 90),
+		},
+		User: UserConfig{
+			BaseURL: getEnv("USER_SERVICE_URL", "http://localhost:8001"),
+			Timeout: getEnvAsDuration("USER_SERVICE_TIMEOUT", 5*time.Second),
 		},
 		Verification: VerificationConfig{
 			HMACSecret:                     getEnv("VERIFICATION_HMAC_SECRET", ""),
@@ -269,6 +281,15 @@ func (c *Config) Validate() error {
 	}
 	if c.AI.LivenessMinScore <= 0 || c.AI.LivenessMinScore > 1 {
 		return fmt.Errorf("VIHI_LIVENESS_MIN_SCORE must be between 0 and 1")
+	}
+	if c.AI.GovernmentIDFaceMatchMinSimilarity <= 0 || c.AI.GovernmentIDFaceMatchMinSimilarity > 100 {
+		return fmt.Errorf("FACE_MATCH_MIN_SIMILARITY must be between 0 and 100")
+	}
+	if err := validateAbsoluteURL("USER_SERVICE_URL", c.User.BaseURL, c.Service.Environment); err != nil {
+		return err
+	}
+	if c.User.Timeout <= 0 {
+		return fmt.Errorf("USER_SERVICE_TIMEOUT must be positive")
 	}
 	if len(strings.TrimSpace(c.Verification.HMACSecret)) < 32 {
 		return fmt.Errorf("VERIFICATION_HMAC_SECRET must be at least 32 characters")
