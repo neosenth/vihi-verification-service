@@ -111,6 +111,7 @@ type NATSConfig struct {
 type NATSSubjects struct {
 	AIEvents           string
 	VerificationEvents string
+	UserEvents         string
 }
 
 func Load() (*Config, error) {
@@ -197,6 +198,7 @@ func Load() (*Config, error) {
 			Subjects: NATSSubjects{
 				AIEvents:           getEnv("NATS_SUBJECT_AI_EVENTS", "vihi.ai.analysis.events.v1"),
 				VerificationEvents: getEnv("NATS_SUBJECT_VERIFICATION_EVENTS", "vihi.verification.events.v1"),
+				UserEvents:         getEnv("NATS_SUBJECT_USER_EVENTS", "vihi.user.events.v1"),
 			},
 		},
 	}

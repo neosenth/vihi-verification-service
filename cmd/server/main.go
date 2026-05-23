@@ -13,6 +13,7 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
+	"git.xsenth.com/neosenth/vihi-verification-service/internal/accountdeletion"
 	aiclient "git.xsenth.com/neosenth/vihi-verification-service/internal/client"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/events"
@@ -70,6 +71,13 @@ func main() {
 	defer eventBridge.Stop()
 	if cfg.Verification.ArtifactRetentionJobEnabled {
 		go runArtifactRetentionLoop(appCtx, verificationService, cfg)
+	}
+	deletionWorker := accountdeletion.NewWorker(db, artifactStore, cfg.NATS.Servers, cfg.NATS.AuthToken, cfg.NATS.Subjects.UserEvents)
+	if err := deletionWorker.Start(appCtx); err != nil {
+		log.Printf("Account deletion worker disabled: %v", err)
+	} else {
+		defer deletionWorker.Stop()
+		log.Println("Account deletion worker started")
 	}
 
 	mux := http.NewServeMux()
