@@ -48,6 +48,17 @@ type AdminAttemptInspection struct {
 	ProviderEvents []models.ProviderEvent
 }
 
+func (s *VerificationService) AdminListAttemptsForReview(
+	ctx context.Context,
+	userID *uuid.UUID,
+	verificationType string,
+	status string,
+	limit int,
+	offset int,
+) ([]*models.VerificationAttempt, int64, error) {
+	return s.repo.ListAttemptsForReview(ctx, userID, verificationType, status, limit, offset)
+}
+
 func (s *VerificationService) AdminInspectAttempt(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*AdminAttemptInspection, error) {
 	if err := validateAdminActor(actor, false); err != nil {
 		return nil, err
@@ -189,6 +200,74 @@ func (s *VerificationService) AdminRevokeGovernmentID(ctx context.Context, attem
 		return nil, err
 	}
 	return summary, nil
+}
+
+func (s *VerificationService) AdminApplyManualReviewDecision(ctx context.Context, attemptID uuid.UUID, approved bool, actor AdminActor) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {
+	if err := validateAdminActor(actor, true); err != nil {
+		return nil, nil, err
+	}
+	attempt, err := s.GetAttempt(ctx, attemptID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if attempt == nil {
+		return nil, nil, ErrVerificationAttemptNotFound
+	}
+
+	status := models.AttemptStatusRejected
+	summaryStatus := models.SummaryStatusRejected
+	score := float64(0)
+	reason := sql.NullString{String: strings.TrimSpace(actor.Reason), Valid: strings.TrimSpace(actor.Reason) != ""}
+	if approved {
+		status = models.AttemptStatusVerified
+		summaryStatus = models.SummaryStatusVerified
+		score = 100
+		reason = sql.NullString{}
+	}
+
+	switch attempt.VerificationType {
+	case models.VerificationTypeSelfieLiveness:
+		updated, err := s.repo.CompleteSelfieAttempt(ctx, attempt.ID, status, score, sql.NullString{}, reason, attempt.Metadata)
+		if err != nil {
+			return nil, nil, err
+		}
+		var verifiedAt sql.NullTime
+		if approved {
+			verifiedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+		}
+		badgeState := models.BadgeStateNone
+		if approved {
+			badgeState = models.BadgeStateSelfie
+		}
+		summary, err := s.repo.UpdateSelfieSummary(ctx, attempt.UserID, summaryStatus, attempt.ID, verifiedAt, badgeState)
+		if err != nil {
+			return nil, nil, err
+		}
+		return updated, summary, nil
+	case models.VerificationTypeGovernmentID:
+		updated, err := s.repo.CompleteGovernmentIDAttempt(ctx, attempt.ID, status, score, attempt.SubjectIdentifierHMAC, sql.NullString{}, reason, attempt.Metadata)
+		if err != nil {
+			return nil, nil, err
+		}
+		var verifiedAt sql.NullTime
+		if approved {
+			verifiedAt = sql.NullTime{Time: time.Now().UTC(), Valid: true}
+		}
+		summary, err := s.repo.UpdateGovernmentIDSummary(
+			ctx,
+			attempt.UserID,
+			summaryStatus,
+			attempt.ID,
+			attempt.DocumentType,
+			verifiedAt,
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		return updated, summary, nil
+	default:
+		return nil, nil, fmt.Errorf("%w: unsupported verification type", ErrInvalidAdminAction)
+	}
 }
 
 func (s *VerificationService) AdminApproveDuplicateGovernmentID(ctx context.Context, attemptID uuid.UUID, actor AdminActor) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {

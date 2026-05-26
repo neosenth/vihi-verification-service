@@ -3,12 +3,17 @@ package handler
 import (
 	"context"
 	"errors"
+	"math"
+	"strings"
 
 	"connectrpc.com/connect"
+	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	verificationv1 "git.xsenth.com/neosenth/vihi-gen-go/verification/v1"
 	"git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
+	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/service"
+	"github.com/google/uuid"
 )
 
 type InternalVerificationHandler struct {
@@ -97,4 +102,174 @@ func (h *InternalVerificationHandler) SetTestVerificationState(
 	return connect.NewResponse(&verificationv1.SetTestVerificationStateResponse{
 		Summary: summaryToProto(summary, h.cfg),
 	}), nil
+}
+
+func (h *InternalVerificationHandler) ListVerificationAttemptsForReview(
+	ctx context.Context,
+	req *connect.Request[verificationv1.ListVerificationAttemptsForReviewRequest],
+) (*connect.Response[verificationv1.ListVerificationAttemptsForReviewResponse], error) {
+	var userID *uuid.UUID
+	if strings.TrimSpace(req.Msg.GetUserId()) != "" {
+		parsed, err := parseUUID(req.Msg.GetUserId(), "user_id")
+		if err != nil {
+			return nil, err
+		}
+		userID = &parsed
+	}
+	page, pageSize := reviewPagination(req.Msg.GetPagination())
+	offset := int((page - 1) * pageSize)
+	attempts, total, err := h.verificationService.AdminListAttemptsForReview(
+		ctx,
+		userID,
+		verificationTypeToModel(req.Msg.GetVerificationType()),
+		reviewStatusToAttemptStatus(req.Msg.GetStatus()),
+		int(pageSize),
+		offset,
+	)
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	out := make([]*verificationv1.VerificationAttempt, len(attempts))
+	for i, attempt := range attempts {
+		out[i] = attemptToProto(attempt)
+	}
+	totalPages := int32(math.Ceil(float64(total) / float64(pageSize)))
+	return connect.NewResponse(&verificationv1.ListVerificationAttemptsForReviewResponse{
+		Attempts: out,
+		Pagination: &commonv1.PaginationResponse{
+			Page:        page,
+			PageSize:    pageSize,
+			TotalItems:  total,
+			TotalPages:  totalPages,
+			HasNext:     page < totalPages,
+			HasPrevious: page > 1,
+		},
+	}), nil
+}
+
+func (h *InternalVerificationHandler) GetVerificationAttemptForReview(
+	ctx context.Context,
+	req *connect.Request[verificationv1.GetVerificationAttemptForReviewRequest],
+) (*connect.Response[verificationv1.GetVerificationAttemptForReviewResponse], error) {
+	attemptID, err := parseUUID(req.Msg.GetAttemptId(), "attempt_id")
+	if err != nil {
+		return nil, err
+	}
+	inspection, err := h.verificationService.AdminInspectAttempt(ctx, attemptID, service.AdminActor{ServiceName: "admin-service", ActorID: "system"})
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&verificationv1.GetVerificationAttemptForReviewResponse{
+		Attempt: attemptToProto(inspection.Attempt),
+	}), nil
+}
+
+func (h *InternalVerificationHandler) ApplyManualReviewDecision(
+	ctx context.Context,
+	req *connect.Request[verificationv1.ApplyManualReviewDecisionRequest],
+) (*connect.Response[verificationv1.ApplyManualReviewDecisionResponse], error) {
+	attemptID, err := parseUUID(req.Msg.GetAttemptId(), "attempt_id")
+	if err != nil {
+		return nil, err
+	}
+	attempt, summary, err := h.verificationService.AdminApplyManualReviewDecision(ctx, attemptID, req.Msg.GetApproved(), adminActorFromMutationContext(req.Msg.GetContext()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&verificationv1.ApplyManualReviewDecisionResponse{
+		Attempt: attemptToProto(attempt),
+		Summary: summaryToProto(summary, h.cfg),
+	}), nil
+}
+
+func (h *InternalVerificationHandler) RevokeUserVerification(
+	ctx context.Context,
+	req *connect.Request[verificationv1.RevokeUserVerificationRequest],
+) (*connect.Response[verificationv1.RevokeUserVerificationResponse], error) {
+	attemptID, err := parseUUID(req.Msg.GetAttemptId(), "attempt_id")
+	if err != nil {
+		return nil, err
+	}
+	summary, err := h.verificationService.AdminRevokeGovernmentID(ctx, attemptID, adminActorFromMutationContext(req.Msg.GetContext()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&verificationv1.RevokeUserVerificationResponse{
+		Summary: summaryToProto(summary, h.cfg),
+	}), nil
+}
+
+func (h *InternalVerificationHandler) OverrideDuplicateGovernmentIdBlock(
+	ctx context.Context,
+	req *connect.Request[verificationv1.OverrideDuplicateGovernmentIdBlockRequest],
+) (*connect.Response[verificationv1.OverrideDuplicateGovernmentIdBlockResponse], error) {
+	attemptID, err := parseUUID(req.Msg.GetAttemptId(), "attempt_id")
+	if err != nil {
+		return nil, err
+	}
+	attempt, _, err := h.verificationService.AdminApproveDuplicateGovernmentID(ctx, attemptID, adminActorFromMutationContext(req.Msg.GetContext()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&verificationv1.OverrideDuplicateGovernmentIdBlockResponse{
+		Attempt: attemptToProto(attempt),
+	}), nil
+}
+
+func reviewPagination(p *commonv1.PaginationRequest) (int32, int32) {
+	page := int32(1)
+	pageSize := int32(50)
+	if p != nil {
+		if p.Page > 0 {
+			page = p.Page
+		}
+		if p.PageSize > 0 {
+			pageSize = p.PageSize
+		}
+	}
+	if pageSize > 100 {
+		pageSize = 100
+	}
+	return page, pageSize
+}
+
+func adminActorFromMutationContext(ctx *verificationv1.StaffMutationContext) service.AdminActor {
+	if ctx == nil {
+		return service.AdminActor{ServiceName: "admin-service"}
+	}
+	return service.AdminActor{
+		ServiceName: "admin-service",
+		ActorID:     strings.TrimSpace(ctx.GetActorUserId()),
+		Reason:      strings.TrimSpace(ctx.GetReason()),
+	}
+}
+
+func verificationTypeToModel(t verificationv1.VerificationType) string {
+	switch t {
+	case verificationv1.VerificationType_VERIFICATION_TYPE_SELFIE_LIVENESS:
+		return models.VerificationTypeSelfieLiveness
+	case verificationv1.VerificationType_VERIFICATION_TYPE_GOVERNMENT_ID:
+		return models.VerificationTypeGovernmentID
+	default:
+		return ""
+	}
+}
+
+func reviewStatusToAttemptStatus(status verificationv1.VerificationStatus) string {
+	switch status {
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_PENDING:
+		return models.AttemptStatusAwaitingArtifact
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_PROCESSING:
+		return models.AttemptStatusProcessing
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_VERIFIED:
+		return models.AttemptStatusVerified
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_FAILED:
+		return models.AttemptStatusRejected
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_EXPIRED:
+		return models.AttemptStatusExpired
+	case verificationv1.VerificationStatus_VERIFICATION_STATUS_REVOKED:
+		return models.AttemptStatusCancelled
+	default:
+		return ""
+	}
 }

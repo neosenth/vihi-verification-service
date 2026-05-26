@@ -3,9 +3,9 @@ module git.xsenth.com/neosenth/vihi-verification-service
 go 1.25.1
 
 require (
-	connectrpc.com/connect v1.19.2
+	connectrpc.com/connect v1.20.0
 	connectrpc.com/grpcreflect v1.3.0
-	git.xsenth.com/neosenth/vihi-gen-go v0.0.165
+	git.xsenth.com/neosenth/vihi-gen-go v0.0.167
 	github.com/aws/aws-sdk-go-v2 v1.41.1
 	github.com/aws/aws-sdk-go-v2/config v1.32.9
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.9

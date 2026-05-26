@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
@@ -120,6 +122,48 @@ func (r *VerificationRepository) GetAttemptByAnalysisJobID(ctx context.Context, 
 		return nil, fmt.Errorf("get verification attempt by analysis job id: %w", err)
 	}
 	return attempt, nil
+}
+
+func (r *VerificationRepository) ListAttemptsForReview(
+	ctx context.Context,
+	userID *uuid.UUID,
+	verificationType string,
+	status string,
+	limit int,
+	offset int,
+) ([]*models.VerificationAttempt, int64, error) {
+	where := make([]string, 0, 3)
+	args := make([]any, 0, 5)
+	addArg := func(v any) string {
+		args = append(args, v)
+		return "$" + strconv.Itoa(len(args))
+	}
+	if userID != nil {
+		where = append(where, "user_id = "+addArg(*userID))
+	}
+	if strings.TrimSpace(verificationType) != "" {
+		where = append(where, "verification_type = "+addArg(strings.TrimSpace(verificationType)))
+	}
+	if strings.TrimSpace(status) != "" {
+		where = append(where, "status = "+addArg(strings.TrimSpace(status)))
+	}
+	whereSQL := ""
+	if len(where) > 0 {
+		whereSQL = " WHERE " + strings.Join(where, " AND ")
+	}
+
+	var total int64
+	if err := r.db.GetContext(ctx, &total, "SELECT COUNT(*) FROM verification_attempts"+whereSQL, args...); err != nil {
+		return nil, 0, fmt.Errorf("count verification attempts for review: %w", err)
+	}
+	limitParam := addArg(limit)
+	offsetParam := addArg(offset)
+	query := "SELECT * FROM verification_attempts" + whereSQL + " ORDER BY created_at DESC LIMIT " + limitParam + " OFFSET " + offsetParam
+	attempts := []*models.VerificationAttempt{}
+	if err := r.db.SelectContext(ctx, &attempts, query, args...); err != nil {
+		return nil, 0, fmt.Errorf("list verification attempts for review: %w", err)
+	}
+	return attempts, total, nil
 }
 
 func (r *VerificationRepository) GetLatestAttempt(ctx context.Context, userID uuid.UUID, verificationType string) (*models.VerificationAttempt, error) {
