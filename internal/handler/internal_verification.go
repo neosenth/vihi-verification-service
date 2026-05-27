@@ -237,9 +237,13 @@ func adminActorFromMutationContext(ctx *verificationv1.StaffMutationContext) ser
 	if ctx == nil {
 		return service.AdminActor{ServiceName: "admin-service"}
 	}
+	actorID := strings.TrimSpace(ctx.GetActorStaffId())
+	if actorID == "" {
+		actorID = strings.TrimSpace(ctx.GetActorUserId())
+	}
 	return service.AdminActor{
 		ServiceName: "admin-service",
-		ActorID:     strings.TrimSpace(ctx.GetActorUserId()),
+		ActorID:     actorID,
 		Reason:      strings.TrimSpace(ctx.GetReason()),
 	}
 }
