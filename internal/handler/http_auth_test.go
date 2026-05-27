@@ -16,11 +16,7 @@ func TestRequireInternalAuthRequiresServiceIdentity(t *testing.T) {
 	t.Parallel()
 
 	h := &HTTPHandler{
-		cfg: &config.Config{
-			Service: config.ServiceConfig{
-				InternalAPIToken: "test-token-with-more-than-24-chars",
-			},
-		},
+		cfg: &config.Config{},
 	}
 	nextCalled := false
 	next := h.requireInternalAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -29,7 +25,6 @@ func TestRequireInternalAuthRequiresServiceIdentity(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/users/00000000-0000-0000-0000-000000000001/verification-summary", nil)
-	req.Header.Set(internalTokenHeader, "test-token-with-more-than-24-chars")
 	res := httptest.NewRecorder()
 
 	next(res, req)
@@ -46,11 +41,7 @@ func TestRequireInternalAuthRejectsGatewayUserHeaders(t *testing.T) {
 	t.Parallel()
 
 	h := &HTTPHandler{
-		cfg: &config.Config{
-			Service: config.ServiceConfig{
-				InternalAPIToken: "test-token-with-more-than-24-chars",
-			},
-		},
+		cfg: &config.Config{},
 	}
 	nextCalled := false
 	next := h.requireInternalAuth(func(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +51,6 @@ func TestRequireInternalAuthRejectsGatewayUserHeaders(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/users/00000000-0000-0000-0000-000000000001/verification-summary", nil)
 	req.Header.Set(internalServiceHeader, "vihi-gig-service")
-	req.Header.Set(internalTokenHeader, "test-token-with-more-than-24-chars")
 	req.Header.Set(gatewayUserIDHeader, "00000000-0000-0000-0000-000000000001")
 	res := httptest.NewRecorder()
 
@@ -74,15 +64,11 @@ func TestRequireInternalAuthRejectsGatewayUserHeaders(t *testing.T) {
 	}
 }
 
-func TestRequireInternalAuthAcceptsServiceToken(t *testing.T) {
+func TestRequireInternalAuthAcceptsServiceIdentity(t *testing.T) {
 	t.Parallel()
 
 	h := &HTTPHandler{
-		cfg: &config.Config{
-			Service: config.ServiceConfig{
-				InternalAPIToken: "test-token-with-more-than-24-chars",
-			},
-		},
+		cfg: &config.Config{},
 	}
 	next := h.requireInternalAuth(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -90,7 +76,6 @@ func TestRequireInternalAuthAcceptsServiceToken(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/users/00000000-0000-0000-0000-000000000001/verification-summary", nil)
 	req.Header.Set(internalServiceHeader, "vihi-gig-service")
-	req.Header.Set(internalTokenHeader, "test-token-with-more-than-24-chars")
 	res := httptest.NewRecorder()
 
 	next(res, req)

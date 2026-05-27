@@ -28,7 +28,6 @@ type ServiceConfig struct {
 	Environment      string
 	LogLevel         string
 	EnableReflection bool
-	InternalAPIToken string
 }
 
 type DatabaseConfig struct {
@@ -67,7 +66,6 @@ type DigioConfig struct {
 
 type AIConfig struct {
 	BaseURL                            string
-	InternalAPIToken                   string
 	Timeout                            time.Duration
 	LivenessMinScore                   float64
 	GovernmentIDFaceMatchMinSimilarity float64
@@ -125,7 +123,6 @@ func Load() (*Config, error) {
 			Environment:      getEnv("ENVIRONMENT", "development"),
 			LogLevel:         getEnv("LOG_LEVEL", "info"),
 			EnableReflection: getEnvAsBool("SERVICE_ENABLE_REFLECTION", true),
-			InternalAPIToken: getEnv("VERIFICATION_INTERNAL_API_TOKEN", ""),
 		},
 		Database: DatabaseConfig{
 			Host:            getEnv("DB_HOST", "localhost"),
@@ -160,7 +157,6 @@ func Load() (*Config, error) {
 		},
 		AI: AIConfig{
 			BaseURL:                            getEnv("AI_SERVICE_URL", "http://localhost:8013"),
-			InternalAPIToken:                   getEnv("AI_INTERNAL_API_TOKEN", ""),
 			Timeout:                            getEnvAsDuration("AI_SERVICE_TIMEOUT", 5*time.Second),
 			LivenessMinScore:                   getEnvAsFloat64("VIHI_LIVENESS_MIN_SCORE", 0.80),
 			GovernmentIDFaceMatchMinSimilarity: getEnvAsFloat64("FACE_MATCH_MIN_SIMILARITY", 90),
@@ -219,9 +215,6 @@ func (c *Config) Validate() error {
 	if c.Service.Port <= 0 || c.Service.Port > 65535 {
 		return fmt.Errorf("SERVICE_PORT must be a valid TCP port")
 	}
-	if len(strings.TrimSpace(c.Service.InternalAPIToken)) < 24 {
-		return fmt.Errorf("VERIFICATION_INTERNAL_API_TOKEN must be at least 24 characters")
-	}
 	if strings.TrimSpace(c.Database.Host) == "" {
 		return fmt.Errorf("DB_HOST is required")
 	}
@@ -274,9 +267,6 @@ func (c *Config) Validate() error {
 	}
 	if err := validateAbsoluteURL("AI_SERVICE_URL", c.AI.BaseURL, c.Service.Environment); err != nil {
 		return err
-	}
-	if len(strings.TrimSpace(c.AI.InternalAPIToken)) < 24 {
-		return fmt.Errorf("AI_INTERNAL_API_TOKEN must be at least 24 characters")
 	}
 	if c.AI.Timeout <= 0 {
 		return fmt.Errorf("AI_SERVICE_TIMEOUT must be positive")

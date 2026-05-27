@@ -2,7 +2,6 @@ package middleware
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strings"
@@ -21,7 +20,6 @@ const (
 	HeaderUserID        = "X-User-ID"
 	HeaderAuthenticated = "X-Authenticated"
 	HeaderServiceName   = "X-Service-Name"
-	HeaderServiceToken  = "X-Service-Token"
 )
 
 func NewAuthInterceptor(cfg *config.Config) connect.Interceptor {
@@ -63,11 +61,6 @@ func (i *authInterceptor) authenticate(ctx context.Context, procedure string, he
 		}
 		if header.Get(HeaderUserID) != "" || header.Get(HeaderAuthenticated) != "" {
 			return nil, connect.NewError(connect.CodePermissionDenied, errors.New("internal endpoint - cannot be accessed via gateway"))
-		}
-		expected := strings.TrimSpace(i.cfg.Service.InternalAPIToken)
-		token := strings.TrimSpace(header.Get(HeaderServiceToken))
-		if expected == "" || subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
-			return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("internal endpoint - invalid service token"))
 		}
 		return ctx, nil
 	}

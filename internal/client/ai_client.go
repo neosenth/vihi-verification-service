@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	aiServiceNameHeader  = "X-Service-Name"
-	aiServiceTokenHeader = "X-Service-Token"
-	aiServiceCallerName  = "vihi-verification-service"
+	aiServiceNameHeader = "X-Service-Name"
+	aiServiceCallerName = "vihi-verification-service"
 )
 
 type CreateSelfieLivenessAnalysisJobRequest struct {
@@ -78,17 +77,15 @@ type GovernmentIDFaceMatchJob struct {
 }
 
 type AIClient struct {
-	token  string
 	client aiv1connect.InternalAIServiceClient
 }
 
-func NewAIClient(baseURL string, token string, timeout time.Duration) *AIClient {
+func NewAIClient(baseURL string, timeout time.Duration) *AIClient {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
 	httpClient := &http.Client{Timeout: timeout}
 	return &AIClient{
-		token:  token,
 		client: aiv1connect.NewInternalAIServiceClient(httpClient, strings.TrimRight(baseURL, "/")),
 	}
 }
@@ -176,7 +173,6 @@ func (c *AIClient) GetGovernmentIDFaceMatchJob(ctx context.Context, jobID string
 
 func (c *AIClient) addHeaders(req interface{ Header() http.Header }) {
 	req.Header().Set(aiServiceNameHeader, aiServiceCallerName)
-	req.Header().Set(aiServiceTokenHeader, c.token)
 }
 
 func selfieAnalysisJobFromProto(job *aiv1.SelfieLivenessAnalysisJob) *SelfieLivenessAnalysisJob {

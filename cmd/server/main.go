@@ -58,7 +58,7 @@ func main() {
 	}
 
 	verificationRepo := repository.NewVerificationRepository(db)
-	aiClient := aiclient.NewAIClient(cfg.AI.BaseURL, cfg.AI.InternalAPIToken, cfg.AI.Timeout)
+	aiClient := aiclient.NewAIClient(cfg.AI.BaseURL, cfg.AI.Timeout)
 	digioClient := aiclient.NewDigioClient(cfg.Digio.BaseURL, cfg.Digio.FrontendBaseURL, cfg.Digio.ClientID, cfg.Digio.ClientSecret, 15*time.Second)
 	userClient := aiclient.NewUserClient(cfg.User.BaseURL, cfg.User.Timeout)
 	verificationService := service.NewVerificationService(verificationRepo, cfg, artifactStore, aiClient, digioClient, userClient)

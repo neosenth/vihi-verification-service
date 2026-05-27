@@ -23,14 +23,12 @@ import (
 )
 
 const (
-	internalTokenHeader     = "X-Service-Token"
 	internalServiceHeader   = "X-Service-Name"
 	adminActorHeader        = "X-Admin-Actor-ID"
 	adminReasonHeader       = "X-Admin-Reason"
 	adminActionBodyMaxBytes = 16 << 10
 	gatewayUserIDHeader     = "X-User-ID"
 	gatewayAuthenticatedHdr = "X-Authenticated"
-	bearerPrefix            = "Bearer "
 )
 
 type HTTPHandler struct {
@@ -469,18 +467,6 @@ func (h *HTTPHandler) requireInternalAuth(next http.HandlerFunc) http.HandlerFun
 		if strings.TrimSpace(r.Header.Get(gatewayUserIDHeader)) != "" ||
 			strings.TrimSpace(r.Header.Get(gatewayAuthenticatedHdr)) != "" {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "gateway user headers are not accepted on internal endpoints")
-			return
-		}
-		token := strings.TrimSpace(r.Header.Get(internalTokenHeader))
-		if token == "" {
-			auth := strings.TrimSpace(r.Header.Get("Authorization"))
-			if strings.HasPrefix(auth, bearerPrefix) {
-				token = strings.TrimSpace(strings.TrimPrefix(auth, bearerPrefix))
-			}
-		}
-		expected := strings.TrimSpace(h.cfg.Service.InternalAPIToken)
-		if expected == "" || subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid service token")
 			return
 		}
 		next(w, r)
