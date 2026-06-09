@@ -82,6 +82,22 @@ func TestValidateSelfieTelemetryAcceptsCloseVisibleRecordingFrames(t *testing.T)
 	}
 }
 
+func TestSelfieCaptureConstraintsUseConfiguredTargetDuration(t *testing.T) {
+	service := testVerificationService()
+
+	constraints := service.selfieCaptureConstraints()
+
+	if constraints.TargetVideoDurationMs != int32(5*time.Second/time.Millisecond) {
+		t.Fatalf("TargetVideoDurationMs = %d, want 5000", constraints.TargetVideoDurationMs)
+	}
+	if constraints.MinVideoDurationMs != int32(2*time.Second/time.Millisecond) {
+		t.Fatalf("MinVideoDurationMs = %d, want 2000", constraints.MinVideoDurationMs)
+	}
+	if constraints.MaxVideoDurationMs != int32(12*time.Second/time.Millisecond) {
+		t.Fatalf("MaxVideoDurationMs = %d, want 12000", constraints.MaxVideoDurationMs)
+	}
+}
+
 func TestDigioPhoneCustomerIdentifierNormalizesIndianNumbers(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -115,8 +131,9 @@ func testVerificationService() *VerificationService {
 	return &VerificationService{
 		cfg: &config.Config{
 			Verification: config.VerificationConfig{
-				SelfieVideoMinDuration: 2 * time.Second,
-				SelfieVideoMaxDuration: 12 * time.Second,
+				SelfieVideoMinDuration:    2 * time.Second,
+				SelfieVideoTargetDuration: 5 * time.Second,
+				SelfieVideoMaxDuration:    12 * time.Second,
 			},
 		},
 	}

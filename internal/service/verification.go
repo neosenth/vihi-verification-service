@@ -292,19 +292,23 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 		uploadToProto(imageUpload, verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_SELFIE_IMAGE, s.cfg.Verification.SelfiePhotoMaxBytes),
 	}
 	return &InitiateSelfieResult{
-		Attempt: attempt,
-		Constraints: &verificationv1.SelfieCaptureConstraints{
-			MaxImageBytes:          s.cfg.Verification.SelfiePhotoMaxBytes,
-			MaxVideoBytes:          s.cfg.Verification.SelfieVideoMaxBytes,
-			MinVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMinDuration / time.Millisecond),
-			MaxVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMaxDuration / time.Millisecond),
-			TargetVideoDurationMs:  int32(10 * time.Second / time.Millisecond),
-			LocationRequired:       true,
-			ImageGeotagRequired:    true,
-			MlKitTelemetryRequired: true,
-		},
-		Uploads: uploads,
+		Attempt:     attempt,
+		Constraints: s.selfieCaptureConstraints(),
+		Uploads:     uploads,
 	}, nil
+}
+
+func (s *VerificationService) selfieCaptureConstraints() *verificationv1.SelfieCaptureConstraints {
+	return &verificationv1.SelfieCaptureConstraints{
+		MaxImageBytes:          s.cfg.Verification.SelfiePhotoMaxBytes,
+		MaxVideoBytes:          s.cfg.Verification.SelfieVideoMaxBytes,
+		MinVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMinDuration / time.Millisecond),
+		MaxVideoDurationMs:     int32(s.cfg.Verification.SelfieVideoMaxDuration / time.Millisecond),
+		TargetVideoDurationMs:  int32(s.cfg.Verification.SelfieVideoTargetDuration / time.Millisecond),
+		LocationRequired:       true,
+		ImageGeotagRequired:    true,
+		MlKitTelemetryRequired: true,
+	}
 }
 
 func (s *VerificationService) SubmitSelfieVerification(ctx context.Context, req SubmitSelfieRequest) (*models.VerificationAttempt, *models.UserVerificationSummary, error) {

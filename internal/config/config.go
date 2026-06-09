@@ -89,6 +89,7 @@ type VerificationConfig struct {
 	SelfiePhotoMaxBytes            int64
 	SelfieVideoMaxBytes            int64
 	SelfieVideoMinDuration         time.Duration
+	SelfieVideoTargetDuration      time.Duration
 	SelfieVideoMaxDuration         time.Duration
 	SelfieArtifactRetention        time.Duration
 	DigioArtifactRetention         time.Duration
@@ -178,6 +179,7 @@ func Load() (*Config, error) {
 			SelfiePhotoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
 			SelfieVideoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
 			SelfieVideoMinDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
+			SelfieVideoTargetDuration:      getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_TARGET_DURATION", 5*time.Second),
 			SelfieVideoMaxDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 12*time.Second),
 			SelfieArtifactRetention:        getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
 			DigioArtifactRetention:         getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
@@ -309,6 +311,10 @@ func (c *Config) Validate() error {
 	}
 	if c.Verification.SelfieVideoMinDuration <= 0 || c.Verification.SelfieVideoMaxDuration < c.Verification.SelfieVideoMinDuration {
 		return fmt.Errorf("selfie video duration limits are invalid")
+	}
+	if c.Verification.SelfieVideoTargetDuration < c.Verification.SelfieVideoMinDuration ||
+		c.Verification.SelfieVideoTargetDuration > c.Verification.SelfieVideoMaxDuration {
+		return fmt.Errorf("VERIFICATION_SELFIE_VIDEO_TARGET_DURATION must be within selfie video duration limits")
 	}
 	if c.Verification.ArtifactRetentionJobEnabled && c.Verification.ArtifactRetentionInterval < time.Minute {
 		return fmt.Errorf("VERIFICATION_ARTIFACT_RETENTION_INTERVAL must be at least 1m")
