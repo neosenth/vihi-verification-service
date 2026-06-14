@@ -98,6 +98,10 @@ type VerificationConfig struct {
 	ArtifactRetentionInterval      time.Duration
 	ArtifactRetentionBatchSize     int
 	AttemptTTL                     time.Duration
+	StaleAttemptReaperEnabled      bool
+	StaleAttemptReaperInterval     time.Duration
+	StaleAttemptProcessingTimeout  time.Duration
+	StaleAttemptReaperBatchSize    int
 }
 
 type NATSConfig struct {
@@ -188,6 +192,10 @@ func Load() (*Config, error) {
 			ArtifactRetentionInterval:      getEnvAsDuration("VERIFICATION_ARTIFACT_RETENTION_INTERVAL", 24*time.Hour),
 			ArtifactRetentionBatchSize:     getEnvAsInt("VERIFICATION_ARTIFACT_RETENTION_BATCH_SIZE", 100),
 			AttemptTTL:                     getEnvAsDuration("VERIFICATION_ATTEMPT_TTL", 30*time.Minute),
+			StaleAttemptReaperEnabled:      getEnvAsBool("VERIFICATION_STALE_ATTEMPT_REAPER_ENABLED", true),
+			StaleAttemptReaperInterval:     getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_REAPER_INTERVAL", 5*time.Minute),
+			StaleAttemptProcessingTimeout:  getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_PROCESSING_TIMEOUT", 30*time.Minute),
+			StaleAttemptReaperBatchSize:    getEnvAsInt("VERIFICATION_STALE_ATTEMPT_REAPER_BATCH_SIZE", 100),
 		},
 		NATS: NATSConfig{
 			Servers:   getEnvAsList("NATS_SERVERS", "nats://localhost:4222"),

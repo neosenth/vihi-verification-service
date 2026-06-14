@@ -107,6 +107,47 @@ func (r *VerificationRepository) GetAttemptByProviderRequestID(ctx context.Conte
 	return attempt, nil
 }
 
+// ListStaleAttempts returns non-terminal attempts that are either past their TTL
+// (expires_at) or have not changed in longer than processingDeadline (stuck in a
+// provider/AI stage). Used by the stale-attempt reaper.
+func (r *VerificationRepository) ListStaleAttempts(ctx context.Context, now time.Time, processingDeadline time.Time, limit int) ([]*models.VerificationAttempt, error) {
+	query := `
+		SELECT *
+		FROM verification_attempts
+		WHERE status IN ('created', 'awaiting_artifact', 'processing')
+		  AND (
+		    (expires_at IS NOT NULL AND expires_at < $1)
+		    OR updated_at < $2
+		  )
+		ORDER BY updated_at ASC
+		LIMIT $3`
+	attempts := []*models.VerificationAttempt{}
+	if err := r.db.SelectContext(ctx, &attempts, query, now, processingDeadline, limit); err != nil {
+		return nil, fmt.Errorf("list stale verification attempts: %w", err)
+	}
+	return attempts, nil
+}
+
+// WithAdvisoryLock runs fn while holding a session-scoped Postgres advisory lock,
+// so only one replica executes a guarded job (e.g. the reaper) at a time. Returns
+// (false, nil) without running fn when the lock is already held elsewhere.
+func (r *VerificationRepository) WithAdvisoryLock(ctx context.Context, key int64, fn func(context.Context) error) (bool, error) {
+	conn, err := r.db.Connx(ctx)
+	if err != nil {
+		return false, fmt.Errorf("acquire advisory-lock connection: %w", err)
+	}
+	defer conn.Close()
+	var acquired bool
+	if err := conn.GetContext(ctx, &acquired, `SELECT pg_try_advisory_lock($1)`, key); err != nil {
+		return false, fmt.Errorf("pg_try_advisory_lock: %w", err)
+	}
+	if !acquired {
+		return false, nil
+	}
+	defer func() { _, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, key) }()
+	return true, fn(ctx)
+}
+
 func (r *VerificationRepository) GetAttemptByAnalysisJobID(ctx context.Context, analysisJobID string) (*models.VerificationAttempt, error) {
 	attempt := &models.VerificationAttempt{}
 	query := `

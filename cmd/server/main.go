@@ -72,6 +72,9 @@ func main() {
 	if cfg.Verification.ArtifactRetentionJobEnabled {
 		go runArtifactRetentionLoop(appCtx, verificationService, cfg)
 	}
+	if cfg.Verification.StaleAttemptReaperEnabled {
+		go runStaleAttemptReaperLoop(appCtx, verificationService, cfg)
+	}
 	deletionWorker := accountdeletion.NewWorker(db, artifactStore, cfg.NATS.Servers, cfg.NATS.AuthToken, cfg.NATS.Subjects.UserEvents)
 	if err := deletionWorker.Start(appCtx); err != nil {
 		log.Printf("Account deletion worker disabled: %v", err)
@@ -164,6 +167,33 @@ func runArtifactRetentionLoop(ctx context.Context, verificationService *service.
 
 	runOnce()
 	ticker := time.NewTicker(cfg.Verification.ArtifactRetentionInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runOnce()
+		}
+	}
+}
+
+func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service.VerificationService, cfg *config.Config) {
+	runOnce := func() {
+		runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		result, err := verificationService.ReapStaleAttempts(runCtx)
+		if err != nil {
+			log.Printf("stale-attempt reaper failed: %v", err)
+			return
+		}
+		if result.Scanned > 0 {
+			log.Printf("stale-attempt reaper completed scanned=%d recovered=%d timed_out=%d", result.Scanned, result.Recovered, result.TimedOut)
+		}
+	}
+
+	runOnce()
+	ticker := time.NewTicker(cfg.Verification.StaleAttemptReaperInterval)
 	defer ticker.Stop()
 	for {
 		select {
