@@ -199,6 +199,23 @@ func (h *InternalVerificationHandler) RevokeUserVerification(
 	}), nil
 }
 
+func (h *InternalVerificationHandler) RevokeAllUserVerifications(
+	ctx context.Context,
+	req *connect.Request[verificationv1.RevokeAllUserVerificationsRequest],
+) (*connect.Response[verificationv1.RevokeAllUserVerificationsResponse], error) {
+	userID, err := parseUUID(req.Msg.GetUserId(), "user_id")
+	if err != nil {
+		return nil, err
+	}
+	summary, err := h.verificationService.AdminRevokeAllUserVerifications(ctx, userID, adminActorFromMutationContext(req.Msg.GetContext()))
+	if err != nil {
+		return nil, toConnectError(err)
+	}
+	return connect.NewResponse(&verificationv1.RevokeAllUserVerificationsResponse{
+		Summary: summaryToProto(summary, h.cfg),
+	}), nil
+}
+
 func (h *InternalVerificationHandler) OverrideDuplicateGovernmentIdBlock(
 	ctx context.Context,
 	req *connect.Request[verificationv1.OverrideDuplicateGovernmentIdBlockRequest],

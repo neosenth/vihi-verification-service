@@ -27,6 +27,9 @@ const (
 	auditEventAdminGovernmentIDRevokeRequested       = "admin.government_id.revoke_requested"
 	auditEventAdminGovernmentIDRevoked               = "admin.government_id.revoked"
 	auditEventAdminGovernmentIDRevokeFailed          = "admin.government_id.revoke_failed"
+	auditEventAdminAllVerificationsRevokeRequested   = "admin.verification.revoke_all_requested"
+	auditEventAdminAllVerificationsRevoked           = "admin.verification.revoke_all"
+	auditEventAdminAllVerificationsRevokeFailed      = "admin.verification.revoke_all_failed"
 	auditEventAdminDuplicateOverrideApproveRequested = "admin.government_id.duplicate_override_approve_requested"
 	auditEventAdminDuplicateOverrideApproved         = "admin.government_id.duplicate_override_approved"
 	auditEventAdminDuplicateOverrideFailed           = "admin.government_id.duplicate_override_failed"
@@ -196,6 +199,85 @@ func (s *VerificationService) AdminRevokeGovernmentID(ctx context.Context, attem
 		_ = s.writeAdminAudit(ctx, auditEventAdminGovernmentIDRevokeFailed, attempt, actor, map[string]any{
 			"document_type": models.DocumentTypeAadhaar,
 			"error":         err.Error(),
+		})
+		return nil, err
+	}
+	return summary, nil
+}
+
+// AdminRevokeAllUserVerifications revokes both the user's selfie and government
+// ID verifications in a single transaction, returning the updated summary. It is
+// the atomic, single-audit equivalent of issuing per-type RevokeVerification
+// calls for selfie + Aadhaar.
+func (s *VerificationService) AdminRevokeAllUserVerifications(ctx context.Context, userID uuid.UUID, actor AdminActor) (*models.UserVerificationSummary, error) {
+	if err := validateAdminActor(actor, true); err != nil {
+		return nil, err
+	}
+	if userID == uuid.Nil {
+		return nil, fmt.Errorf("%w: user id is required", ErrInvalidAdminAction)
+	}
+	current, err := s.GetSummary(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	documentType := current.GovernmentIDDocumentType
+	if !documentType.Valid {
+		documentType = sql.NullString{String: models.DocumentTypeAadhaar, Valid: true}
+	}
+	requestLog, err := s.newAdminUserAuditLog(auditEventAdminAllVerificationsRevokeRequested, userID, actor, map[string]any{
+		"before_selfie_status":        current.SelfieStatus,
+		"before_government_id_status": current.GovernmentIDStatus,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var summary *models.UserVerificationSummary
+	var revokedDocs int64
+	err = s.repo.WithTx(ctx, func(tx *repository.VerificationTx) error {
+		if err := tx.CreateAuditLog(ctx, requestLog); err != nil {
+			return err
+		}
+		revokedDocs, err = tx.RevokeActiveIdentityDocuments(ctx, userID, documentType.String)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.UpdateGovernmentIDSummary(
+			ctx,
+			userID,
+			models.SummaryStatusRejected,
+			nullUUIDValue(current.GovernmentIDAttemptID),
+			documentType,
+			sql.NullTime{},
+		); err != nil {
+			return err
+		}
+		summary, err = tx.UpdateSelfieSummary(
+			ctx,
+			userID,
+			models.SummaryStatusRejected,
+			nullUUIDValue(current.SelfieAttemptID),
+			sql.NullTime{},
+			models.BadgeStateNone,
+		)
+		if err != nil {
+			return err
+		}
+		completionLog, err := s.newAdminUserAuditLog(auditEventAdminAllVerificationsRevoked, userID, actor, map[string]any{
+			"revoked_document_count": revokedDocs,
+			"selfie_status":          summary.SelfieStatus,
+			"government_id_status":   summary.GovernmentIDStatus,
+			"badge_state":            summary.BadgeState,
+		})
+		if err != nil {
+			return err
+		}
+		return tx.CreateAuditLog(ctx, completionLog)
+	})
+	if err != nil {
+		_ = s.writeAdminUserAudit(ctx, auditEventAdminAllVerificationsRevokeFailed, userID, actor, map[string]any{
+			"error": err.Error(),
 		})
 		return nil, err
 	}
@@ -394,6 +476,32 @@ func (s *VerificationService) writeAdminAudit(ctx context.Context, eventType str
 		return err
 	}
 	return s.repo.CreateAuditLog(ctx, log)
+}
+
+func (s *VerificationService) writeAdminUserAudit(ctx context.Context, eventType string, userID uuid.UUID, actor AdminActor, payload map[string]any) error {
+	log, err := s.newAdminUserAuditLog(eventType, userID, actor, payload)
+	if err != nil {
+		return err
+	}
+	return s.repo.CreateAuditLog(ctx, log)
+}
+
+// newAdminUserAuditLog builds an admin audit log keyed to a user rather than a
+// single attempt (used by user-scoped actions such as revoke-all).
+func (s *VerificationService) newAdminUserAuditLog(eventType string, userID uuid.UUID, actor AdminActor, payload map[string]any) (*models.VerificationAuditLog, error) {
+	log, err := s.newAdminAuditLog(eventType, nil, actor, payload)
+	if err != nil {
+		return nil, err
+	}
+	log.UserID = uuid.NullUUID{UUID: userID, Valid: true}
+	return log, nil
+}
+
+func nullUUIDValue(n uuid.NullUUID) uuid.UUID {
+	if n.Valid {
+		return n.UUID
+	}
+	return uuid.Nil
 }
 
 func (s *VerificationService) newAdminAuditLog(eventType string, attempt *models.VerificationAttempt, actor AdminActor, payload map[string]any) (*models.VerificationAuditLog, error) {

@@ -761,6 +761,37 @@ func (tx *VerificationTx) UpdateGovernmentIDSummary(
 	return summary, nil
 }
 
+func (tx *VerificationTx) UpdateSelfieSummary(
+	ctx context.Context,
+	userID uuid.UUID,
+	status string,
+	attemptID uuid.UUID,
+	verifiedAt sql.NullTime,
+	badgeState string,
+) (*models.UserVerificationSummary, error) {
+	query := `
+		INSERT INTO user_verification_summaries (
+			user_id, selfie_status, selfie_verified_at, selfie_attempt_id, badge_state
+		)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (user_id) DO UPDATE SET
+			selfie_status = EXCLUDED.selfie_status,
+			selfie_verified_at = EXCLUDED.selfie_verified_at,
+			selfie_attempt_id = EXCLUDED.selfie_attempt_id,
+			badge_state = CASE
+				WHEN user_verification_summaries.government_id_status = 'verified'
+					THEN 'government_id_verified'
+				ELSE EXCLUDED.badge_state
+			END,
+			updated_at = NOW()
+		RETURNING *`
+	summary := &models.UserVerificationSummary{}
+	if err := tx.tx.GetContext(ctx, summary, query, userID, status, verifiedAt, attemptID, badgeState); err != nil {
+		return nil, fmt.Errorf("update selfie verification summary: %w", err)
+	}
+	return summary, nil
+}
+
 func (tx *VerificationTx) UpsertIdentityDocument(ctx context.Context, document *models.IdentityDocument) (*models.IdentityDocument, error) {
 	ensureJSONObject(&document.Metadata)
 	query := `
