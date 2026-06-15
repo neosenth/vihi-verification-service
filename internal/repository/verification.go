@@ -25,6 +25,15 @@ func NewVerificationRepository(db *sqlx.DB) *VerificationRepository {
 	return &VerificationRepository{db: db}
 }
 
+// nullableAttemptID wraps a uuid placeholder so a zero-value UUID
+// (00000000-…) is stored as SQL NULL rather than as a literal all-zero UUID.
+// The *_attempt_id columns are FK-constrained to verification_attempts, where no
+// zero row exists; without this, revoking a side that was never attempted (e.g.
+// gov ID "Not Started") fails with a foreign-key violation.
+func nullableAttemptID(placeholder string) string {
+	return "NULLIF(" + placeholder + ", '00000000-0000-0000-0000-000000000000'::uuid)"
+}
+
 func (r *VerificationRepository) WithTx(ctx context.Context, fn func(*VerificationTx) error) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -437,7 +446,7 @@ func (r *VerificationRepository) UpdateSelfieSummary(
 		INSERT INTO user_verification_summaries (
 			user_id, selfie_status, selfie_verified_at, selfie_attempt_id, badge_state
 		)
-		VALUES ($1, $2, $3, $4, $5)
+		VALUES ($1, $2, $3, ` + nullableAttemptID("$4") + `, $5)
 		ON CONFLICT (user_id) DO UPDATE SET
 			selfie_status = EXCLUDED.selfie_status,
 			selfie_verified_at = EXCLUDED.selfie_verified_at,
@@ -471,7 +480,7 @@ func (r *VerificationRepository) UpdateSelfieSummaryWithFailureWindow(
 			user_id, selfie_status, selfie_verified_at, selfie_attempt_id, badge_state,
 			selfie_failed_attempt_count, selfie_cooldown_until
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		VALUES ($1, $2, $3, ` + nullableAttemptID("$4") + `, $5, $6, $7)
 		ON CONFLICT (user_id) DO UPDATE SET
 			selfie_status = EXCLUDED.selfie_status,
 			selfie_verified_at = EXCLUDED.selfie_verified_at,
@@ -524,7 +533,7 @@ func (r *VerificationRepository) UpdateGovernmentIDSummary(
 			government_id_attempt_id, government_id_document_type, badge_state
 		)
 		VALUES (
-			$1, $2, $3, $4, $5,
+			$1, $2, $3, ` + nullableAttemptID("$4") + `, $5,
 			CASE WHEN $2 = 'verified' THEN 'government_id_verified' ELSE 'none' END
 		)
 		ON CONFLICT (user_id) DO UPDATE SET
@@ -778,7 +787,7 @@ func (tx *VerificationTx) UpdateGovernmentIDSummary(
 			government_id_attempt_id, government_id_document_type, badge_state
 		)
 		VALUES (
-			$1, $2, $3, $4, $5,
+			$1, $2, $3, ` + nullableAttemptID("$4") + `, $5,
 			CASE WHEN $2 = 'verified' THEN 'government_id_verified' ELSE 'none' END
 		)
 		ON CONFLICT (user_id) DO UPDATE SET
@@ -814,7 +823,7 @@ func (tx *VerificationTx) UpdateSelfieSummary(
 		INSERT INTO user_verification_summaries (
 			user_id, selfie_status, selfie_verified_at, selfie_attempt_id, badge_state
 		)
-		VALUES ($1, $2, $3, $4, $5)
+		VALUES ($1, $2, $3, ` + nullableAttemptID("$4") + `, $5)
 		ON CONFLICT (user_id) DO UPDATE SET
 			selfie_status = EXCLUDED.selfie_status,
 			selfie_verified_at = EXCLUDED.selfie_verified_at,
