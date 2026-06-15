@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log"
 	"math"
 	"strings"
 
@@ -159,8 +160,34 @@ func (h *InternalVerificationHandler) GetVerificationAttemptForReview(
 	if err != nil {
 		return nil, toConnectError(err)
 	}
+
+	artifacts := make([]*verificationv1.VerificationArtifactDetail, 0, len(inspection.Artifacts))
+	for _, artifact := range inspection.Artifacts {
+		url, expiresAt, urlErr := h.verificationService.AdminArtifactDownloadURL(ctx, artifact)
+		if urlErr != nil {
+			log.Printf("review: presign artifact %s failed: %v", artifact.ID, urlErr)
+		}
+		var expiresUnix int64
+		if !expiresAt.IsZero() {
+			expiresUnix = expiresAt.Unix()
+		}
+		artifacts = append(artifacts, artifactDetailToProto(artifact, url, expiresUnix))
+	}
+	documents := make([]*verificationv1.VerificationIdentityDocument, 0, len(inspection.Documents))
+	for _, doc := range inspection.Documents {
+		documents = append(documents, identityDocumentToProto(doc))
+	}
+	events := make([]*verificationv1.VerificationProviderEvent, 0, len(inspection.ProviderEvents))
+	for _, event := range inspection.ProviderEvents {
+		events = append(events, providerEventToProto(event))
+	}
+
 	return connect.NewResponse(&verificationv1.GetVerificationAttemptForReviewResponse{
-		Attempt: attemptToProto(inspection.Attempt),
+		Attempt:           attemptToProto(inspection.Attempt),
+		Artifacts:         artifacts,
+		IdentityDocuments: documents,
+		ProviderEvents:    events,
+		Summary:           summaryToProto(inspection.Summary, h.cfg),
 	}), nil
 }
 

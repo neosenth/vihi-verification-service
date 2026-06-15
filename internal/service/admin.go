@@ -19,6 +19,10 @@ var (
 	ErrInvalidAdminAction          = errors.New("invalid admin action")
 )
 
+// adminArtifactURLTTL is how long the presigned artifact download URLs handed to
+// the admin console stay valid.
+const adminArtifactURLTTL = 15 * time.Minute
+
 const (
 	auditEventAdminAttemptInspected                  = "admin.verification_attempt.inspected"
 	auditEventAdminProviderRefreshRequested          = "admin.verification_attempt.provider_refresh_requested"
@@ -458,6 +462,16 @@ func (s *VerificationService) AdminApproveDuplicateGovernmentID(ctx context.Cont
 		return nil, nil, err
 	}
 	return completed, summary, nil
+}
+
+// AdminArtifactDownloadURL mints a short-lived presigned GET URL for a stored
+// artifact so the admin console can render it inline. Returns ("", zero time)
+// for artifacts purged by retention (the object no longer exists).
+func (s *VerificationService) AdminArtifactDownloadURL(ctx context.Context, artifact models.VerificationArtifact) (string, time.Time, error) {
+	if artifact.DeletedAt.Valid || strings.TrimSpace(artifact.ObjectKey) == "" {
+		return "", time.Time{}, nil
+	}
+	return s.storage.PresignGetObject(ctx, artifact.Bucket, artifact.ObjectKey, adminArtifactURLTTL)
 }
 
 func validateAdminActor(actor AdminActor, reasonRequired bool) error {

@@ -147,6 +147,34 @@ func (c *Client) GenerateVerificationUploadURL(
 	}, nil
 }
 
+// PresignGetObject returns a short-lived presigned GET URL for an object so the
+// admin console can render verification artifacts (selfie media, Aadhaar
+// portrait, provider documents) directly, without exposing storage credentials.
+// bucket falls back to the client's configured bucket when empty.
+func (c *Client) PresignGetObject(ctx context.Context, bucket, key string, expiry time.Duration) (string, time.Time, error) {
+	if strings.TrimSpace(key) == "" {
+		return "", time.Time{}, fmt.Errorf("object key is required")
+	}
+	if strings.TrimSpace(bucket) == "" {
+		bucket = c.bucket
+	}
+	if expiry <= 0 {
+		expiry = 15 * time.Minute
+	}
+	presigned, err := c.presignClient.PresignGetObject(
+		ctx,
+		&awss3.GetObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(key),
+		},
+		awss3.WithPresignExpires(expiry),
+	)
+	if err != nil {
+		return "", time.Time{}, fmt.Errorf("generate presigned download url: %w", err)
+	}
+	return presigned.URL, time.Now().UTC().Add(expiry), nil
+}
+
 func (c *Client) HeadObject(ctx context.Context, key string) (*awss3.HeadObjectOutput, error) {
 	return c.s3Client.HeadObject(ctx, &awss3.HeadObjectInput{
 		Bucket: aws.String(c.bucket),

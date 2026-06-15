@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 	verificationv1 "git.xsenth.com/neosenth/vihi-gen-go/verification/v1"
@@ -165,6 +166,86 @@ func geoEvidenceToProto(attempt *models.VerificationAttempt) *verificationv1.Geo
 		Longitude:      attempt.GeoLng.Float64,
 		AccuracyMeters: nullFloat(attempt.GeoAccuracyM),
 		CapturedAt:     nullTimeUnix(attempt.GeoCapturedAt),
+	}
+}
+
+func artifactDetailToProto(artifact models.VerificationArtifact, url string, urlExpiresAt int64) *verificationv1.VerificationArtifactDetail {
+	return &verificationv1.VerificationArtifactDetail{
+		Id:           artifact.ID.String(),
+		ArtifactType: artifactTypeStringToProto(artifact.ArtifactType),
+		ContentType:  nullString(artifact.ContentType),
+		ByteSize:     nullInt64(artifact.ByteSize),
+		Sha256Hex:    nullString(artifact.SHA256Hex),
+		Url:          url,
+		UrlExpiresAt: urlExpiresAt,
+		Deleted:      artifact.DeletedAt.Valid,
+		CreatedAt:    unixOrZero(artifact.CreatedAt),
+		GeoEvidence:  artifactGeoToProto(artifact),
+	}
+}
+
+func artifactGeoToProto(artifact models.VerificationArtifact) *verificationv1.GeoEvidence {
+	if !artifact.GeoLat.Valid || !artifact.GeoLng.Valid {
+		return nil
+	}
+	return &verificationv1.GeoEvidence{
+		Latitude:       artifact.GeoLat.Float64,
+		Longitude:      artifact.GeoLng.Float64,
+		AccuracyMeters: nullFloat(artifact.GeoAccuracyM),
+		CapturedAt:     nullTimeUnix(artifact.GeoCapturedAt),
+	}
+}
+
+func artifactTypeStringToProto(t string) verificationv1.VerificationArtifactType {
+	switch t {
+	case models.ArtifactTypeSelfieImage:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_SELFIE_IMAGE
+	case models.ArtifactTypeSelfieVideo:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_SELFIE_VIDEO
+	case models.ArtifactTypeSelfieBestFrame:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_SELFIE_BEST_FRAME
+	case models.ArtifactTypeProviderRequest:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_PROVIDER_REQUEST
+	case models.ArtifactTypeProviderResponse:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_PROVIDER_RESPONSE
+	case models.ArtifactTypeDigiLockerDocument:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_DIGILOCKER_DOCUMENT
+	case models.ArtifactTypeLivenessAnalysisReport:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_LIVENESS_ANALYSIS_REPORT
+	case models.ArtifactTypeAadhaarPortrait:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_AADHAAR_PORTRAIT
+	default:
+		return verificationv1.VerificationArtifactType_VERIFICATION_ARTIFACT_TYPE_UNSPECIFIED
+	}
+}
+
+func identityDocumentToProto(doc models.IdentityDocument) *verificationv1.VerificationIdentityDocument {
+	return &verificationv1.VerificationIdentityDocument{
+		Id:               doc.ID.String(),
+		DocumentType:     doc.DocumentType,
+		Provider:         doc.Provider,
+		Status:           doc.Status,
+		CountryCode:      doc.CountryCode,
+		Issuer:           doc.Issuer,
+		MaskedIdentifier: nullString(doc.MaskedIdentifier),
+		DisplayName:      nullString(doc.DisplayName),
+		VerifiedAt:       unixOrZero(doc.VerifiedAt),
+		ExpiresAt:        nullTimeUnix(doc.ExpiresAt),
+		MetadataJson:     doc.Metadata,
+	}
+}
+
+func providerEventToProto(event models.ProviderEvent) *verificationv1.VerificationProviderEvent {
+	return &verificationv1.VerificationProviderEvent{
+		Id:          event.ID.String(),
+		Provider:    event.Provider,
+		EventId:     event.EventID,
+		EventType:   event.EventType,
+		Status:      event.Status,
+		Error:       nullString(event.Error),
+		PayloadJson: event.PayloadJSON,
+		ReceivedAt:  unixOrZero(event.ReceivedAt),
+		ProcessedAt: nullTimeUnix(event.ProcessedAt),
 	}
 }
 
@@ -339,6 +420,13 @@ func nullTimeUnix(value sql.NullTime) int64 {
 		return value.Time.Unix()
 	}
 	return 0
+}
+
+func unixOrZero(value time.Time) int64 {
+	if value.IsZero() {
+		return 0
+	}
+	return value.Unix()
 }
 
 func nullUUIDString(value uuid.NullUUID) string {
