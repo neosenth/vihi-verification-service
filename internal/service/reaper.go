@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
+	"github.com/google/uuid"
 )
 
 // reaperAdvisoryLockKey is a fixed, service-unique key so only one replica reaps
@@ -85,36 +86,67 @@ func (s *VerificationService) timeoutRejectAttempt(ctx context.Context, attempt 
 		"timeout_failure_code": reapTimeoutFailureCode,
 	})
 
-	switch attempt.VerificationType {
-	case models.VerificationTypeGovernmentID:
-		_, _, err := s.rejectGovernmentIDAttempt(ctx, attempt, metadata, reapTimeoutFailureCode, reason)
+	// Atomic compare-and-set: only fail the attempt if it is STILL non-terminal.
+	// If a provider/AI completion landed concurrently (the reaper's scan and this
+	// write are not in the same transaction), this no-ops and the real verdict —
+	// e.g. a successful verification — is preserved.
+	completed, err := s.repo.RejectAttemptIfPending(ctx, attempt.ID, reapTimeoutFailureCode, reason, metadata)
+	if err != nil {
 		return err
-	case models.VerificationTypeSelfieLiveness:
-		completed, err := s.repo.CompleteSelfieAttempt(
-			ctx,
-			attempt.ID,
-			models.AttemptStatusRejected,
-			0,
-			sql.NullString{String: reapTimeoutFailureCode, Valid: true},
-			sql.NullString{String: reason, Valid: true},
-			metadata,
-		)
+	}
+	if completed == nil {
+		log.Printf("reaper: attempt %s already finalized concurrently, leaving result intact", attempt.ID)
+		return nil
+	}
+
+	// The attempt is now rejected. Only downgrade the user's summary if it still
+	// reflects THIS attempt and has not already moved on to a verified state —
+	// never clobber a verified badge or a newer attempt's summary.
+	summary, err := s.GetSummary(ctx, completed.UserID)
+	if err != nil {
+		return err
+	}
+
+	switch completed.VerificationType {
+	case models.VerificationTypeGovernmentID:
+		if !summaryOwnedBy(summary.GovernmentIDStatus, summary.GovernmentIDAttemptID, completed.ID) {
+			return nil
+		}
+		updated, err := s.repo.UpdateGovernmentIDSummary(ctx, completed.UserID, models.SummaryStatusRejected, completed.ID,
+			sql.NullString{String: models.DocumentTypeAadhaar, Valid: true}, sql.NullTime{})
 		if err != nil {
 			return err
+		}
+		return s.publishGovernmentIDStatusChanged(ctx, completed, updated, reapTimeoutFailureCode)
+	case models.VerificationTypeSelfieLiveness:
+		if !summaryOwnedBy(summary.SelfieStatus, summary.SelfieAttemptID, completed.ID) {
+			return nil
 		}
 		// Plain rejected summary (no failure-window/cooldown increment — a timeout
 		// is a system abandonment, not a failed liveness check).
-		summary, err := s.repo.UpdateSelfieSummary(ctx, attempt.UserID, models.SummaryStatusRejected, attempt.ID, sql.NullTime{}, models.BadgeStateNone)
+		updated, err := s.repo.UpdateSelfieSummary(ctx, completed.UserID, models.SummaryStatusRejected, completed.ID, sql.NullTime{}, models.BadgeStateNone)
 		if err != nil {
 			return err
 		}
-		return s.publishSelfieStatusChanged(ctx, completed, summary, reapTimeoutFailureCode)
+		return s.publishSelfieStatusChanged(ctx, completed, updated, reapTimeoutFailureCode)
 	default:
-		// Unknown type: just mark the attempt rejected so it leaves the queue.
-		return s.repo.UpdateAttemptStatus(ctx, attempt.ID, models.AttemptStatusRejected,
-			sql.NullString{String: reapTimeoutFailureCode, Valid: true},
-			sql.NullString{String: reason, Valid: true})
+		return nil
 	}
+}
+
+// summaryOwnedBy reports whether it is safe for the reaper to downgrade a
+// verification-summary slot to rejected: the slot must not already be verified,
+// and (if it references an attempt) it must reference this one. A summary that
+// points at a different — e.g. newer or already-verified — attempt is left
+// untouched.
+func summaryOwnedBy(status string, slotAttemptID uuid.NullUUID, attemptID uuid.UUID) bool {
+	if status == models.SummaryStatusVerified {
+		return false
+	}
+	if slotAttemptID.Valid && slotAttemptID.UUID != attemptID {
+		return false
+	}
+	return true
 }
 
 func isTerminalAttemptStatus(status string) bool {

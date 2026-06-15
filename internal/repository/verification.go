@@ -120,13 +120,23 @@ func (r *VerificationRepository) GetAttemptByProviderRequestID(ctx context.Conte
 // (expires_at) or have not changed in longer than processingDeadline (stuck in a
 // provider/AI stage). Used by the stale-attempt reaper.
 func (r *VerificationRepository) ListStaleAttempts(ctx context.Context, now time.Time, processingDeadline time.Time, limit int) ([]*models.VerificationAttempt, error) {
+	// Pre-submit attempts (created/awaiting_artifact) are stale once their TTL
+	// (expires_at) passes — the user never finished uploading. A `processing`
+	// attempt, by contrast, already has its media and a live AI/provider job, so
+	// it must NOT be reaped merely because the original creation TTL elapsed:
+	// it gets the full processing window measured from when processing began
+	// (updated_at). Reaping it on expires_at would race a near-complete AI job
+	// and wrongly fail a successful verification.
 	query := `
 		SELECT *
 		FROM verification_attempts
-		WHERE status IN ('created', 'awaiting_artifact', 'processing')
-		  AND (
-		    (expires_at IS NOT NULL AND expires_at < $1)
-		    OR updated_at < $2
+		WHERE (
+		    status IN ('created', 'awaiting_artifact')
+		    AND expires_at IS NOT NULL AND expires_at < $1
+		  )
+		  OR (
+		    status = 'processing'
+		    AND updated_at < $2
 		  )
 		ORDER BY updated_at ASC
 		LIMIT $3`
@@ -135,6 +145,35 @@ func (r *VerificationRepository) ListStaleAttempts(ctx context.Context, now time
 		return nil, fmt.Errorf("list stale verification attempts: %w", err)
 	}
 	return attempts, nil
+}
+
+// RejectAttemptIfPending transitions an attempt to rejected ONLY if it is still
+// non-terminal, as a single atomic compare-and-set. This closes the reaper's
+// race with a concurrent provider/AI completion: if the attempt was verified
+// (or otherwise finalized) between the reaper's scan and this write, the WHERE
+// clause matches no rows and we return (nil, nil) so the real result stands.
+func (r *VerificationRepository) RejectAttemptIfPending(ctx context.Context, id uuid.UUID, failureCode, reason, metadata string) (*models.VerificationAttempt, error) {
+	ensureJSONObject(&metadata)
+	query := `
+		UPDATE verification_attempts
+		SET status = 'rejected',
+		    score = 0,
+		    failure_code = NULLIF($2, ''),
+		    reason = NULLIF($3, ''),
+		    metadata = CAST($4 AS jsonb),
+		    completed_at = NOW(),
+		    updated_at = NOW()
+		WHERE id = $1
+		  AND status IN ('created', 'awaiting_artifact', 'processing')
+		RETURNING *`
+	attempt := &models.VerificationAttempt{}
+	if err := r.db.GetContext(ctx, attempt, query, id, failureCode, reason, metadata); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("reject stale attempt if pending: %w", err)
+	}
+	return attempt, nil
 }
 
 // WithAdvisoryLock runs fn while holding a session-scoped Postgres advisory lock,
