@@ -147,6 +147,29 @@ func (r *VerificationRepository) ListStaleAttempts(ctx context.Context, now time
 	return attempts, nil
 }
 
+// SupersedeOpenAttempts cancels every still-open attempt of a type for a user
+// except the one just created, so a fresh re-attempt doesn't leave previous
+// attempts lingering as pending/processing. Returns the number cancelled.
+func (r *VerificationRepository) SupersedeOpenAttempts(ctx context.Context, userID uuid.UUID, verificationType string, exceptID uuid.UUID, failureCode, reason string) (int64, error) {
+	query := `
+		UPDATE verification_attempts
+		SET status = 'cancelled',
+		    failure_code = NULLIF($4, ''),
+		    reason = NULLIF($5, ''),
+		    completed_at = NOW(),
+		    updated_at = NOW()
+		WHERE user_id = $1
+		  AND verification_type = $2
+		  AND id <> $3
+		  AND status IN ('created', 'awaiting_artifact', 'processing')`
+	result, err := r.db.ExecContext(ctx, query, userID, verificationType, exceptID, failureCode, reason)
+	if err != nil {
+		return 0, fmt.Errorf("supersede open verification attempts: %w", err)
+	}
+	rows, _ := result.RowsAffected()
+	return rows, nil
+}
+
 // RejectAttemptIfPending transitions an attempt to rejected ONLY if it is still
 // non-terminal, as a single atomic compare-and-set. This closes the reaper's
 // race with a concurrent provider/AI completion: if the attempt was verified

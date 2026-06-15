@@ -121,6 +121,10 @@ func (s *VerificationService) InitiateGovernmentIDVerification(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
+	// Close any earlier still-open Aadhaar attempts so retries don't pile up.
+	if _, err := s.repo.SupersedeOpenAttempts(ctx, req.UserID, models.VerificationTypeGovernmentID, attempt.ID, supersededFailureCode, "Replaced by a newer Aadhaar verification attempt"); err != nil {
+		return nil, err
+	}
 	_, _ = s.repo.UpdateGovernmentIDSummary(ctx, req.UserID, models.SummaryStatusPending, attempt.ID, sql.NullString{String: models.DocumentTypeAadhaar, Valid: true}, sql.NullTime{})
 
 	referenceID := "VIHI_" + strings.ReplaceAll(attempt.ID.String(), "-", "")

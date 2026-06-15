@@ -277,7 +277,17 @@ func (s *VerificationService) InitiateSelfieVerification(ctx context.Context, re
 	if err != nil {
 		return nil, err
 	}
-	_, _ = s.repo.UpdateSelfieSummary(ctx, req.UserID, models.SummaryStatusPending, attempt.ID, sql.NullTime{}, models.BadgeStateNone)
+	// Close any earlier still-open selfie attempts so retries don't pile up as
+	// pending/processing rows.
+	if _, err := s.repo.SupersedeOpenAttempts(ctx, req.UserID, models.VerificationTypeSelfieLiveness, attempt.ID, supersededFailureCode, "Replaced by a newer selfie verification attempt"); err != nil {
+		return nil, err
+	}
+	// Keep an existing verified badge intact while a re-verification is in flight —
+	// only drop the summary to pending when the user isn't already verified, so a
+	// failed/abandoned retry never costs them their current verification.
+	if summary.SelfieStatus != models.SummaryStatusVerified {
+		_, _ = s.repo.UpdateSelfieSummary(ctx, req.UserID, models.SummaryStatusPending, attempt.ID, sql.NullTime{}, models.BadgeStateNone)
+	}
 
 	videoUpload, err := s.storage.GenerateVerificationUploadURL(ctx, attempt.ID, models.ArtifactTypeSelfieVideo, "video/mp4", "")
 	if err != nil {
@@ -536,6 +546,18 @@ func (s *VerificationService) finalizeSelfieAttemptWithJob(
 	attempt, err := s.repo.CompleteSelfieAttempt(ctx, attempt.ID, status, job.Score*100, failureCode, reason, metadata)
 	if err != nil {
 		return nil, nil, err
+	}
+	// Keep-verified: a failed re-verification must not strip a verified badge
+	// earned by an earlier attempt. Only downgrade the summary when it still
+	// belongs to this attempt (or there's no verified state to protect).
+	if summaryStatus != models.SummaryStatusVerified {
+		current, err := s.GetSummary(ctx, attempt.UserID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !summaryOwnedBy(current.SelfieStatus, current.SelfieAttemptID, attempt.ID) {
+			return attempt, current, nil
+		}
 	}
 	verifiedAt := sql.NullTime{}
 	badge := models.BadgeStateNone

@@ -134,7 +134,7 @@ func (h *VerificationHandler) InitiateSelfieVerification(
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&verificationv1.InitiateSelfieVerificationResponse{
-		Attempt:     attemptToProto(result.Attempt),
+		Attempt:     attemptToProto(result.Attempt, false),
 		Constraints: result.Constraints,
 		Uploads:     result.Uploads,
 	}), nil
@@ -164,7 +164,7 @@ func (h *VerificationHandler) SubmitSelfieVerification(
 		return nil, toConnectError(submitErr)
 	}
 	return connect.NewResponse(&verificationv1.SubmitSelfieVerificationResponse{
-		Attempt: attemptToProto(attempt),
+		Attempt: attemptToProto(attempt, false),
 		Summary: summaryToProto(summary, h.cfg),
 	}), nil
 }
@@ -202,7 +202,7 @@ func (h *VerificationHandler) InitiateGovernmentIdVerification(
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&verificationv1.InitiateGovernmentIdVerificationResponse{
-		Attempt:             attemptToProto(result.Attempt),
+		Attempt:             attemptToProto(result.Attempt, false),
 		GatewayUrl:          result.GatewayURL,
 		GatewayUrlExpiresAt: result.GatewayURLExpiresAt,
 	}), nil
@@ -225,7 +225,7 @@ func (h *VerificationHandler) RefreshVerificationAttempt(
 		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("verification attempt is not accessible"))
 	}
 	return connect.NewResponse(&verificationv1.RefreshVerificationAttemptResponse{
-		Attempt: attemptToProto(attempt),
+		Attempt: attemptToProto(attempt, false),
 		Summary: summaryToProto(summary, h.cfg),
 	}), nil
 }
@@ -239,7 +239,7 @@ func (h *VerificationHandler) GetVerificationAttempt(
 		return nil, err
 	}
 	return connect.NewResponse(&verificationv1.GetVerificationAttemptResponse{
-		Attempt: attemptToProto(attempt),
+		Attempt: attemptToProto(attempt, false),
 	}), nil
 }
 

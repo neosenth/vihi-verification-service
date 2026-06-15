@@ -127,7 +127,11 @@ func decisionToProto(
 	}
 }
 
-func attemptToProto(attempt *models.VerificationAttempt) *verificationv1.VerificationAttempt {
+// attemptToProto converts an attempt for an audience: admin=true returns the
+// diagnostic admin failure copy, admin=false the friendly user copy. The raw
+// stored reason is never surfaced — only catalog text — so internal/provider
+// error strings can't leak.
+func attemptToProto(attempt *models.VerificationAttempt, admin bool) *verificationv1.VerificationAttempt {
 	if attempt == nil {
 		return nil
 	}
@@ -140,7 +144,7 @@ func attemptToProto(attempt *models.VerificationAttempt) *verificationv1.Verific
 		Method:               methodFromAttempt(attempt),
 		Status:               attemptStatusToProto(attempt.Status),
 		ReasonCode:           nullString(attempt.FailureCode),
-		FailureMessage:       nullString(attempt.Reason),
+		FailureMessage:       resolveAttemptReason(attempt, admin),
 		ProviderRequestId:    nullString(attempt.ProviderRequestID),
 		ProviderReferenceId:  nullString(attempt.ProviderReferenceID),
 		ProviderUrl:          nullString(attempt.ProviderURL),
@@ -154,6 +158,18 @@ func attemptToProto(attempt *models.VerificationAttempt) *verificationv1.Verific
 		UpdatedAt:            attempt.UpdatedAt.Unix(),
 		ExpiresAt:            nullTimeUnix(attempt.ExpiresAt),
 		CompletedAt:          nullTimeUnix(attempt.CompletedAt),
+	}
+}
+
+// resolveAttemptReason returns clean, audience-appropriate failure copy for an
+// attempt, and an empty string for non-failure statuses (so verified/pending/
+// processing attempts carry no reason rather than a stale or "unknown" one).
+func resolveAttemptReason(attempt *models.VerificationAttempt, admin bool) string {
+	switch attempt.Status {
+	case models.AttemptStatusRejected, models.AttemptStatusExpired, models.AttemptStatusCancelled:
+		return service.FailureReasonText(nullString(attempt.FailureCode), admin)
+	default:
+		return ""
 	}
 }
 

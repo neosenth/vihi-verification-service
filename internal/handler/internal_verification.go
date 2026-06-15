@@ -132,7 +132,7 @@ func (h *InternalVerificationHandler) ListVerificationAttemptsForReview(
 	}
 	out := make([]*verificationv1.VerificationAttempt, len(attempts))
 	for i, attempt := range attempts {
-		out[i] = attemptToProto(attempt)
+		out[i] = attemptToProto(attempt, true)
 	}
 	totalPages := int32(math.Ceil(float64(total) / float64(pageSize)))
 	return connect.NewResponse(&verificationv1.ListVerificationAttemptsForReviewResponse{
@@ -183,7 +183,7 @@ func (h *InternalVerificationHandler) GetVerificationAttemptForReview(
 	}
 
 	return connect.NewResponse(&verificationv1.GetVerificationAttemptForReviewResponse{
-		Attempt:           attemptToProto(inspection.Attempt),
+		Attempt:           attemptToProto(inspection.Attempt, true),
 		Artifacts:         artifacts,
 		IdentityDocuments: documents,
 		ProviderEvents:    events,
@@ -204,7 +204,7 @@ func (h *InternalVerificationHandler) ApplyManualReviewDecision(
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&verificationv1.ApplyManualReviewDecisionResponse{
-		Attempt: attemptToProto(attempt),
+		Attempt: attemptToProto(attempt, true),
 		Summary: summaryToProto(summary, h.cfg),
 	}), nil
 }
@@ -256,7 +256,7 @@ func (h *InternalVerificationHandler) OverrideDuplicateGovernmentIdBlock(
 		return nil, toConnectError(err)
 	}
 	return connect.NewResponse(&verificationv1.OverrideDuplicateGovernmentIdBlockResponse{
-		Attempt: attemptToProto(attempt),
+		Attempt: attemptToProto(attempt, true),
 	}), nil
 }
 
