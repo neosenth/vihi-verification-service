@@ -54,9 +54,9 @@ func (h *InternalVerificationHandler) EvaluateQuoteEligibility(
 		return nil, err
 	}
 	decision, err := h.verificationService.EvaluateQuoteEligibility(ctx, service.QuoteEligibilityRequest{
-		UserID:                userID,
-		CompletedProGigsCount: int(req.Msg.GetCompletedGigsAsProCount()),
-		Action:                quoteActionToString(req.Msg.GetAction()),
+		UserID:                    userID,
+		CompletedProServicesCount: int(req.Msg.GetCompletedServicesAsProCount()),
+		Action:                    quoteActionToString(req.Msg.GetAction()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)
@@ -95,7 +95,7 @@ func (h *InternalVerificationHandler) SetTestVerificationState(
 		userID,
 		protoStatusToModel(req.Msg.GetSelfieStatus()),
 		protoStatusToModel(req.Msg.GetGovernmentIdStatus()),
-		int(req.Msg.GetCompletedGigsAsProCount()),
+		int(req.Msg.GetCompletedServicesAsProCount()),
 	)
 	if applyErr != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, applyErr)

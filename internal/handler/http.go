@@ -37,16 +37,16 @@ type HTTPHandler struct {
 }
 
 type summaryResponse struct {
-	UserID                   string `json:"user_id"`
-	SelfieStatus             string `json:"selfie_status"`
-	SelfieVerifiedAt         string `json:"selfie_verified_at,omitempty"`
-	GovernmentIDStatus       string `json:"government_id_status"`
-	GovernmentIDVerifiedAt   string `json:"government_id_verified_at,omitempty"`
-	GovernmentIDDocumentType string `json:"government_id_document_type,omitempty"`
-	CompletedProGigsCount    int    `json:"completed_pro_gigs_count"`
-	GovernmentIDRequired     bool   `json:"government_id_required"`
-	BadgeState               string `json:"badge_state"`
-	UpdatedAt                string `json:"updated_at"`
+	UserID                    string `json:"user_id"`
+	SelfieStatus              string `json:"selfie_status"`
+	SelfieVerifiedAt          string `json:"selfie_verified_at,omitempty"`
+	GovernmentIDStatus        string `json:"government_id_status"`
+	GovernmentIDVerifiedAt    string `json:"government_id_verified_at,omitempty"`
+	GovernmentIDDocumentType  string `json:"government_id_document_type,omitempty"`
+	CompletedProServicesCount int    `json:"completed_pro_services_count"`
+	GovernmentIDRequired      bool   `json:"government_id_required"`
+	BadgeState                string `json:"badge_state"`
+	UpdatedAt                 string `json:"updated_at"`
 }
 
 type publicVerificationResponse struct {
@@ -58,28 +58,28 @@ type publicVerificationResponse struct {
 }
 
 type quoteEligibilityRequest struct {
-	UserID                string `json:"user_id"`
-	CompletedProGigsCount int    `json:"completed_pro_gigs_count"`
-	Action                string `json:"action"`
+	UserID                    string `json:"user_id"`
+	CompletedProServicesCount int    `json:"completed_pro_services_count"`
+	Action                    string `json:"action"`
 }
 
 type quoteEligibilityResponse struct {
-	UserID                string `json:"user_id"`
-	Allowed               bool   `json:"allowed"`
-	RequiredVerification  string `json:"required_verification"`
-	ReasonCode            string `json:"reason_code"`
-	Message               string `json:"message"`
-	SelfieStatus          string `json:"selfie_status"`
-	GovernmentIDStatus    string `json:"government_id_status"`
-	CompletedProGigsCount int    `json:"completed_pro_gigs_count"`
-	GovernmentIDRequired  bool   `json:"government_id_required"`
-	BadgeState            string `json:"badge_state"`
+	UserID                    string `json:"user_id"`
+	Allowed                   bool   `json:"allowed"`
+	RequiredVerification      string `json:"required_verification"`
+	ReasonCode                string `json:"reason_code"`
+	Message                   string `json:"message"`
+	SelfieStatus              string `json:"selfie_status"`
+	GovernmentIDStatus        string `json:"government_id_status"`
+	CompletedProServicesCount int    `json:"completed_pro_services_count"`
+	GovernmentIDRequired      bool   `json:"government_id_required"`
+	BadgeState                string `json:"badge_state"`
 }
 
 type testStateRequest struct {
-	SelfieStatus          string `json:"selfie_status"`
-	GovernmentIDStatus    string `json:"government_id_status"`
-	CompletedProGigsCount int    `json:"completed_pro_gigs_count"`
+	SelfieStatus              string `json:"selfie_status"`
+	GovernmentIDStatus        string `json:"government_id_status"`
+	CompletedProServicesCount int    `json:"completed_pro_services_count"`
 }
 
 type adminActionRequest struct {
@@ -279,25 +279,25 @@ func (h *HTTPHandler) handleQuoteEligibility(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	decision, err := h.service.EvaluateQuoteEligibility(r.Context(), service.QuoteEligibilityRequest{
-		UserID:                userID,
-		CompletedProGigsCount: body.CompletedProGigsCount,
-		Action:                body.Action,
+		UserID:                    userID,
+		CompletedProServicesCount: body.CompletedProServicesCount,
+		Action:                    body.Action,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to evaluate quote eligibility")
 		return
 	}
 	writeJSON(w, http.StatusOK, quoteEligibilityResponse{
-		UserID:                decision.UserID.String(),
-		Allowed:               decision.Allowed,
-		RequiredVerification:  decision.RequiredVerification,
-		ReasonCode:            decision.ReasonCode,
-		Message:               decision.Message,
-		SelfieStatus:          decision.SelfieStatus,
-		GovernmentIDStatus:    decision.GovernmentIDStatus,
-		CompletedProGigsCount: decision.CompletedProGigsCount,
-		GovernmentIDRequired:  decision.GovernmentIDRequired,
-		BadgeState:            decision.BadgeState,
+		UserID:                    decision.UserID.String(),
+		Allowed:                   decision.Allowed,
+		RequiredVerification:      decision.RequiredVerification,
+		ReasonCode:                decision.ReasonCode,
+		Message:                   decision.Message,
+		SelfieStatus:              decision.SelfieStatus,
+		GovernmentIDStatus:        decision.GovernmentIDStatus,
+		CompletedProServicesCount: decision.CompletedProServicesCount,
+		GovernmentIDRequired:      decision.GovernmentIDRequired,
+		BadgeState:                decision.BadgeState,
 	})
 }
 
@@ -449,7 +449,7 @@ func (h *HTTPHandler) handleApplyTestState(w http.ResponseWriter, r *http.Reques
 		userID,
 		strings.TrimSpace(body.SelfieStatus),
 		strings.TrimSpace(body.GovernmentIDStatus),
-		body.CompletedProGigsCount,
+		body.CompletedProServicesCount,
 	)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_test_state", err.Error())
@@ -604,13 +604,13 @@ func writeAdminServiceError(w http.ResponseWriter, err error) {
 
 func summaryToResponse(summary *models.UserVerificationSummary) summaryResponse {
 	resp := summaryResponse{
-		UserID:                summary.UserID.String(),
-		SelfieStatus:          summary.SelfieStatus,
-		GovernmentIDStatus:    summary.GovernmentIDStatus,
-		CompletedProGigsCount: summary.CompletedProGigsCount,
-		GovernmentIDRequired:  summary.GovernmentIDRequired,
-		BadgeState:            summary.BadgeState,
-		UpdatedAt:             summary.UpdatedAt.Format(timeFormatRFC3339Nano),
+		UserID:                    summary.UserID.String(),
+		SelfieStatus:              summary.SelfieStatus,
+		GovernmentIDStatus:        summary.GovernmentIDStatus,
+		CompletedProServicesCount: summary.CompletedProServicesCount,
+		GovernmentIDRequired:      summary.GovernmentIDRequired,
+		BadgeState:                summary.BadgeState,
+		UpdatedAt:                 summary.UpdatedAt.Format(timeFormatRFC3339Nano),
 	}
 	if summary.SelfieVerifiedAt.Valid {
 		resp.SelfieVerifiedAt = summary.SelfieVerifiedAt.Time.Format(timeFormatRFC3339Nano)

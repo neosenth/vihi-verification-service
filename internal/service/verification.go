@@ -27,10 +27,10 @@ const (
 	RequirementSelfie       = "selfie_liveness"
 	RequirementGovernmentID = "government_id"
 
-	ReasonAllowed                     = "allowed"
-	ReasonSelfieRequired              = "selfie_verification_required"
-	ReasonGovernmentIDRequired        = "government_id_verification_required"
-	ReasonInvalidCompletedProGigCount = "invalid_completed_pro_gig_count"
+	ReasonAllowed                         = "allowed"
+	ReasonSelfieRequired                  = "selfie_verification_required"
+	ReasonGovernmentIDRequired            = "government_id_verification_required"
+	ReasonInvalidCompletedProServiceCount = "invalid_completed_pro_service_count"
 
 	selfieLivenessMode          = "passive_mlkit"
 	selfieCaptureProfileVersion = "selfie-native-adaptive-v1"
@@ -95,22 +95,22 @@ type VerificationService struct {
 }
 
 type QuoteEligibilityRequest struct {
-	UserID                uuid.UUID
-	CompletedProGigsCount int
-	Action                string
+	UserID                    uuid.UUID
+	CompletedProServicesCount int
+	Action                    string
 }
 
 type QuoteEligibilityDecision struct {
-	UserID                uuid.UUID
-	Allowed               bool
-	RequiredVerification  string
-	ReasonCode            string
-	Message               string
-	SelfieStatus          string
-	GovernmentIDStatus    string
-	CompletedProGigsCount int
-	GovernmentIDRequired  bool
-	BadgeState            string
+	UserID                    uuid.UUID
+	Allowed                   bool
+	RequiredVerification      string
+	ReasonCode                string
+	Message                   string
+	SelfieStatus              string
+	GovernmentIDStatus        string
+	CompletedProServicesCount int
+	GovernmentIDRequired      bool
+	BadgeState                string
 }
 
 type PublicVerification struct {
@@ -627,13 +627,13 @@ func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req 
 	if req.UserID == uuid.Nil {
 		return nil, fmt.Errorf("user id is required")
 	}
-	if req.CompletedProGigsCount < 0 {
+	if req.CompletedProServicesCount < 0 {
 		return &QuoteEligibilityDecision{
 			UserID:               req.UserID,
 			Allowed:              false,
 			RequiredVerification: RequirementNone,
-			ReasonCode:           ReasonInvalidCompletedProGigCount,
-			Message:              "completed pro gigs count cannot be negative",
+			ReasonCode:           ReasonInvalidCompletedProServiceCount,
+			Message:              "completed pro services count cannot be negative",
 		}, nil
 	}
 
@@ -642,38 +642,38 @@ func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req 
 		return nil, err
 	}
 
-	governmentIDRequired := req.CompletedProGigsCount >= s.cfg.Verification.GovernmentIDRequiredAfterGigs
+	governmentIDRequired := req.CompletedProServicesCount >= s.cfg.Verification.GovernmentIDRequiredAfterServices
 	badgeState := deriveBadgeState(summary.SelfieStatus, summary.GovernmentIDStatus)
-	summary, err = s.repo.UpdateGigPolicyFields(ctx, req.UserID, req.CompletedProGigsCount, governmentIDRequired, badgeState)
+	summary, err = s.repo.UpdateServicePolicyFields(ctx, req.UserID, req.CompletedProServicesCount, governmentIDRequired, badgeState)
 	if err != nil {
 		return nil, err
 	}
 
 	decision := &QuoteEligibilityDecision{
-		UserID:                req.UserID,
-		Allowed:               true,
-		RequiredVerification:  RequirementNone,
-		ReasonCode:            ReasonAllowed,
-		Message:               "quote action allowed",
-		SelfieStatus:          summary.SelfieStatus,
-		GovernmentIDStatus:    summary.GovernmentIDStatus,
-		CompletedProGigsCount: summary.CompletedProGigsCount,
-		GovernmentIDRequired:  summary.GovernmentIDRequired,
-		BadgeState:            summary.BadgeState,
+		UserID:                    req.UserID,
+		Allowed:                   true,
+		RequiredVerification:      RequirementNone,
+		ReasonCode:                ReasonAllowed,
+		Message:                   "quote action allowed",
+		SelfieStatus:              summary.SelfieStatus,
+		GovernmentIDStatus:        summary.GovernmentIDStatus,
+		CompletedProServicesCount: summary.CompletedProServicesCount,
+		GovernmentIDRequired:      summary.GovernmentIDRequired,
+		BadgeState:                summary.BadgeState,
 	}
 
 	if summary.SelfieStatus != models.SummaryStatusVerified {
 		decision.Allowed = false
 		decision.RequiredVerification = RequirementSelfie
 		decision.ReasonCode = ReasonSelfieRequired
-		decision.Message = "selfie verification is required before quoting on gigs"
+		decision.Message = "selfie verification is required before quoting on services"
 		return decision, nil
 	}
 	if summary.GovernmentIDRequired && summary.GovernmentIDStatus != models.SummaryStatusVerified {
 		decision.Allowed = false
 		decision.RequiredVerification = RequirementGovernmentID
 		decision.ReasonCode = ReasonGovernmentIDRequired
-		decision.Message = "government ID verification is required after three completed gigs"
+		decision.Message = "government ID verification is required after three completed services"
 		return decision, nil
 	}
 	return decision, nil
@@ -684,7 +684,7 @@ func (s *VerificationService) ApplyTestState(
 	userID uuid.UUID,
 	selfieStatus string,
 	governmentIDStatus string,
-	completedProGigsCount int,
+	completedProServicesCount int,
 ) (*models.UserVerificationSummary, error) {
 	if userID == uuid.Nil {
 		return nil, fmt.Errorf("user id is required")
@@ -695,16 +695,16 @@ func (s *VerificationService) ApplyTestState(
 	if !isValidSummaryStatus(governmentIDStatus) {
 		return nil, fmt.Errorf("invalid government id status")
 	}
-	if completedProGigsCount < 0 {
-		return nil, fmt.Errorf("completed pro gigs count cannot be negative")
+	if completedProServicesCount < 0 {
+		return nil, fmt.Errorf("completed pro services count cannot be negative")
 	}
-	required := completedProGigsCount >= s.cfg.Verification.GovernmentIDRequiredAfterGigs
+	required := completedProServicesCount >= s.cfg.Verification.GovernmentIDRequiredAfterServices
 	return s.repo.ApplyTestState(
 		ctx,
 		userID,
 		selfieStatus,
 		governmentIDStatus,
-		completedProGigsCount,
+		completedProServicesCount,
 		required,
 		deriveBadgeState(selfieStatus, governmentIDStatus),
 	)

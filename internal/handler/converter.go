@@ -62,21 +62,21 @@ func summaryToProto(summary *models.UserVerificationSummary, cfg *config.Config)
 		return nil
 	}
 	return &verificationv1.UserVerificationSummary{
-		UserId:                        summary.UserID.String(),
-		SelfieStatus:                  modelStatusToProto(summary.SelfieStatus),
-		SelfieVerifiedAt:              nullTimeUnix(summary.SelfieVerifiedAt),
-		SelfieAttemptId:               nullUUIDString(summary.SelfieAttemptID),
-		GovernmentIdStatus:            modelStatusToProto(summary.GovernmentIDStatus),
-		GovernmentIdVerifiedAt:        nullTimeUnix(summary.GovernmentIDVerifiedAt),
-		GovernmentIdAttemptId:         nullUUIDString(summary.GovernmentIDAttemptID),
-		GovernmentIdType:              documentTypeToProto(summary.GovernmentIDDocumentType),
-		CompletedGigsAsProCount:       int32(summary.CompletedProGigsCount),
-		GovernmentIdRequired:          summary.GovernmentIDRequired,
-		GovernmentIdRequiredAfterGigs: int32(cfg.Verification.GovernmentIDRequiredAfterGigs),
-		BadgeState:                    badgeStateToProto(summary.BadgeState),
-		UpdatedAt:                     summary.UpdatedAt.Unix(),
-		SelfieFailedAttemptCount:      int32(summary.SelfieFailedAttemptCount),
-		SelfieCooldownUntil:           nullTimeUnix(summary.SelfieCooldownUntil),
+		UserId:                            summary.UserID.String(),
+		SelfieStatus:                      modelStatusToProto(summary.SelfieStatus),
+		SelfieVerifiedAt:                  nullTimeUnix(summary.SelfieVerifiedAt),
+		SelfieAttemptId:                   nullUUIDString(summary.SelfieAttemptID),
+		GovernmentIdStatus:                modelStatusToProto(summary.GovernmentIDStatus),
+		GovernmentIdVerifiedAt:            nullTimeUnix(summary.GovernmentIDVerifiedAt),
+		GovernmentIdAttemptId:             nullUUIDString(summary.GovernmentIDAttemptID),
+		GovernmentIdType:                  documentTypeToProto(summary.GovernmentIDDocumentType),
+		CompletedServicesAsProCount:       int32(summary.CompletedProServicesCount),
+		GovernmentIdRequired:              summary.GovernmentIDRequired,
+		GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+		BadgeState:                        badgeStateToProto(summary.BadgeState),
+		UpdatedAt:                         summary.UpdatedAt.Unix(),
+		SelfieFailedAttemptCount:          int32(summary.SelfieFailedAttemptCount),
+		SelfieCooldownUntil:               nullTimeUnix(summary.SelfieCooldownUntil),
 	}
 }
 
@@ -102,13 +102,13 @@ func decisionToProto(
 		return nil
 	}
 	detail := &verificationv1.VerificationRequiredDetail{
-		RequiredVerificationType:      requirementToProto(decision.RequiredVerification),
-		RequiredGovernmentIdType:      requirementGovernmentIDToProto(decision.RequiredVerification),
-		RequiredMethod:                requirementMethodToProto(decision.RequiredVerification),
-		CompletedGigsAsProCount:       int32(decision.CompletedProGigsCount),
-		GovernmentIdRequiredAfterGigs: int32(cfg.Verification.GovernmentIDRequiredAfterGigs),
-		ReasonCode:                    decision.ReasonCode,
-		Message:                       decision.Message,
+		RequiredVerificationType:          requirementToProto(decision.RequiredVerification),
+		RequiredGovernmentIdType:          requirementGovernmentIDToProto(decision.RequiredVerification),
+		RequiredMethod:                    requirementMethodToProto(decision.RequiredVerification),
+		CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
+		GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+		ReasonCode:                        decision.ReasonCode,
+		Message:                           decision.Message,
 	}
 	return &verificationv1.QuoteEligibilityDecision{
 		UserId:         decision.UserID.String(),
@@ -116,13 +116,13 @@ func decisionToProto(
 		Allowed:        decision.Allowed,
 		RequiredDetail: detail,
 		Summary: &verificationv1.UserVerificationSummary{
-			UserId:                        decision.UserID.String(),
-			SelfieStatus:                  modelStatusToProto(decision.SelfieStatus),
-			GovernmentIdStatus:            modelStatusToProto(decision.GovernmentIDStatus),
-			CompletedGigsAsProCount:       int32(decision.CompletedProGigsCount),
-			GovernmentIdRequired:          decision.GovernmentIDRequired,
-			GovernmentIdRequiredAfterGigs: int32(cfg.Verification.GovernmentIDRequiredAfterGigs),
-			BadgeState:                    badgeStateToProto(decision.BadgeState),
+			UserId:                            decision.UserID.String(),
+			SelfieStatus:                      modelStatusToProto(decision.SelfieStatus),
+			GovernmentIdStatus:                modelStatusToProto(decision.GovernmentIDStatus),
+			CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
+			GovernmentIdRequired:              decision.GovernmentIDRequired,
+			GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+			BadgeState:                        badgeStateToProto(decision.BadgeState),
 		},
 	}
 }

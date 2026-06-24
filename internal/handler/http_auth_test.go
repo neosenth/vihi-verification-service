@@ -50,7 +50,7 @@ func TestRequireInternalAuthRejectsGatewayUserHeaders(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/users/00000000-0000-0000-0000-000000000001/verification-summary", nil)
-	req.Header.Set(internalServiceHeader, "vihi-gig-service")
+	req.Header.Set(internalServiceHeader, "vihi-booking-service")
 	req.Header.Set(gatewayUserIDHeader, "00000000-0000-0000-0000-000000000001")
 	res := httptest.NewRecorder()
 
@@ -75,7 +75,7 @@ func TestRequireInternalAuthAcceptsServiceIdentity(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/users/00000000-0000-0000-0000-000000000001/verification-summary", nil)
-	req.Header.Set(internalServiceHeader, "vihi-gig-service")
+	req.Header.Set(internalServiceHeader, "vihi-booking-service")
 	res := httptest.NewRecorder()
 
 	next(res, req)
@@ -134,7 +134,7 @@ func TestRequireAdminAuthzRequiresAllowedService(t *testing.T) {
 	})
 
 	req := httptest.NewRequest(http.MethodGet, "/internal/v1/admin/verification/attempts/00000000-0000-0000-0000-000000000001", nil)
-	req.Header.Set(internalServiceHeader, "vihi-gig-service")
+	req.Header.Set(internalServiceHeader, "vihi-booking-service")
 	res := httptest.NewRecorder()
 
 	next(res, req)

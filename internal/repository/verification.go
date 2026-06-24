@@ -1007,36 +1007,36 @@ func (r *VerificationRepository) GetOrCreateSummary(ctx context.Context, userID 
 		return summary, err
 	}
 	return r.UpsertSummary(ctx, &models.UserVerificationSummary{
-		UserID:                userID,
-		SelfieStatus:          models.SummaryStatusNotStarted,
-		GovernmentIDStatus:    models.SummaryStatusNotStarted,
-		CompletedProGigsCount: 0,
-		GovernmentIDRequired:  false,
-		BadgeState:            models.BadgeStateNone,
+		UserID:                    userID,
+		SelfieStatus:              models.SummaryStatusNotStarted,
+		GovernmentIDStatus:        models.SummaryStatusNotStarted,
+		CompletedProServicesCount: 0,
+		GovernmentIDRequired:      false,
+		BadgeState:                models.BadgeStateNone,
 	})
 }
 
-func (r *VerificationRepository) UpdateGigPolicyFields(
+func (r *VerificationRepository) UpdateServicePolicyFields(
 	ctx context.Context,
 	userID uuid.UUID,
-	completedProGigsCount int,
+	completedProServicesCount int,
 	governmentIDRequired bool,
 	badgeState string,
 ) (*models.UserVerificationSummary, error) {
 	query := `
 		INSERT INTO user_verification_summaries (
-			user_id, completed_pro_gigs_count, government_id_required, badge_state
+			user_id, completed_pro_services_count, government_id_required, badge_state
 		)
 		VALUES ($1, $2, $3, $4)
 		ON CONFLICT (user_id) DO UPDATE SET
-			completed_pro_gigs_count = EXCLUDED.completed_pro_gigs_count,
+			completed_pro_services_count = EXCLUDED.completed_pro_services_count,
 			government_id_required = EXCLUDED.government_id_required,
 			badge_state = EXCLUDED.badge_state,
 			updated_at = NOW()
 		RETURNING *`
 	summary := &models.UserVerificationSummary{}
-	if err := r.db.GetContext(ctx, summary, query, userID, completedProGigsCount, governmentIDRequired, badgeState); err != nil {
-		return nil, fmt.Errorf("update verification gig policy fields: %w", err)
+	if err := r.db.GetContext(ctx, summary, query, userID, completedProServicesCount, governmentIDRequired, badgeState); err != nil {
+		return nil, fmt.Errorf("update verification service policy fields: %w", err)
 	}
 	return summary, nil
 }
@@ -1046,13 +1046,13 @@ func (r *VerificationRepository) UpsertSummary(ctx context.Context, summary *mod
 		INSERT INTO user_verification_summaries (
 			user_id, selfie_status, selfie_verified_at, selfie_attempt_id,
 			government_id_status, government_id_verified_at, government_id_attempt_id,
-			government_id_document_type, completed_pro_gigs_count, government_id_required, badge_state,
+			government_id_document_type, completed_pro_services_count, government_id_required, badge_state,
 			selfie_failed_attempt_count, selfie_cooldown_until
 		)
 		VALUES (
 			:user_id, :selfie_status, :selfie_verified_at, :selfie_attempt_id,
 			:government_id_status, :government_id_verified_at, :government_id_attempt_id,
-			:government_id_document_type, :completed_pro_gigs_count, :government_id_required, :badge_state,
+			:government_id_document_type, :completed_pro_services_count, :government_id_required, :badge_state,
 			:selfie_failed_attempt_count, :selfie_cooldown_until
 		)
 		ON CONFLICT (user_id) DO UPDATE SET
@@ -1065,7 +1065,7 @@ func (r *VerificationRepository) UpsertSummary(ctx context.Context, summary *mod
 			government_id_verified_at = EXCLUDED.government_id_verified_at,
 			government_id_attempt_id = EXCLUDED.government_id_attempt_id,
 			government_id_document_type = EXCLUDED.government_id_document_type,
-			completed_pro_gigs_count = EXCLUDED.completed_pro_gigs_count,
+			completed_pro_services_count = EXCLUDED.completed_pro_services_count,
 			government_id_required = EXCLUDED.government_id_required,
 			badge_state = EXCLUDED.badge_state,
 			updated_at = NOW()
@@ -1090,18 +1090,18 @@ func (r *VerificationRepository) ApplyTestState(
 	userID uuid.UUID,
 	selfieStatus string,
 	governmentIDStatus string,
-	completedProGigsCount int,
+	completedProServicesCount int,
 	governmentIDRequired bool,
 	badgeState string,
 ) (*models.UserVerificationSummary, error) {
 	now := time.Now().UTC()
 	summary := &models.UserVerificationSummary{
-		UserID:                userID,
-		SelfieStatus:          selfieStatus,
-		GovernmentIDStatus:    governmentIDStatus,
-		CompletedProGigsCount: completedProGigsCount,
-		GovernmentIDRequired:  governmentIDRequired,
-		BadgeState:            badgeState,
+		UserID:                    userID,
+		SelfieStatus:              selfieStatus,
+		GovernmentIDStatus:        governmentIDStatus,
+		CompletedProServicesCount: completedProServicesCount,
+		GovernmentIDRequired:      governmentIDRequired,
+		BadgeState:                badgeState,
 	}
 	if selfieStatus == models.SummaryStatusVerified {
 		summary.SelfieVerifiedAt = sql.NullTime{Time: now, Valid: true}

@@ -95,9 +95,9 @@ func (h *VerificationHandler) EvaluateMyQuoteEligibility(
 		return nil, toConnectError(err)
 	}
 	decision, err := h.verificationService.EvaluateQuoteEligibility(ctx, service.QuoteEligibilityRequest{
-		UserID:                userID,
-		CompletedProGigsCount: summary.CompletedProGigsCount,
-		Action:                quoteActionToString(req.Msg.GetAction()),
+		UserID:                    userID,
+		CompletedProServicesCount: summary.CompletedProServicesCount,
+		Action:                    quoteActionToString(req.Msg.GetAction()),
 	})
 	if err != nil {
 		return nil, toConnectError(err)

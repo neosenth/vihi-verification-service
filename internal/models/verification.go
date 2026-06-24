@@ -120,20 +120,20 @@ type IdentityDocument struct {
 }
 
 type UserVerificationSummary struct {
-	UserID                   uuid.UUID      `db:"user_id"`
-	SelfieStatus             string         `db:"selfie_status"`
-	SelfieVerifiedAt         sql.NullTime   `db:"selfie_verified_at"`
-	SelfieAttemptID          uuid.NullUUID  `db:"selfie_attempt_id"`
-	GovernmentIDStatus       string         `db:"government_id_status"`
-	GovernmentIDVerifiedAt   sql.NullTime   `db:"government_id_verified_at"`
-	GovernmentIDAttemptID    uuid.NullUUID  `db:"government_id_attempt_id"`
-	GovernmentIDDocumentType sql.NullString `db:"government_id_document_type"`
-	CompletedProGigsCount    int            `db:"completed_pro_gigs_count"`
-	GovernmentIDRequired     bool           `db:"government_id_required"`
-	BadgeState               string         `db:"badge_state"`
-	SelfieFailedAttemptCount int            `db:"selfie_failed_attempt_count"`
-	SelfieCooldownUntil      sql.NullTime   `db:"selfie_cooldown_until"`
-	UpdatedAt                time.Time      `db:"updated_at"`
+	UserID                    uuid.UUID      `db:"user_id"`
+	SelfieStatus              string         `db:"selfie_status"`
+	SelfieVerifiedAt          sql.NullTime   `db:"selfie_verified_at"`
+	SelfieAttemptID           uuid.NullUUID  `db:"selfie_attempt_id"`
+	GovernmentIDStatus        string         `db:"government_id_status"`
+	GovernmentIDVerifiedAt    sql.NullTime   `db:"government_id_verified_at"`
+	GovernmentIDAttemptID     uuid.NullUUID  `db:"government_id_attempt_id"`
+	GovernmentIDDocumentType  sql.NullString `db:"government_id_document_type"`
+	CompletedProServicesCount int            `db:"completed_pro_services_count"`
+	GovernmentIDRequired      bool           `db:"government_id_required"`
+	BadgeState                string         `db:"badge_state"`
+	SelfieFailedAttemptCount  int            `db:"selfie_failed_attempt_count"`
+	SelfieCooldownUntil       sql.NullTime   `db:"selfie_cooldown_until"`
+	UpdatedAt                 time.Time      `db:"updated_at"`
 }
 
 type ProviderEvent struct {
