@@ -72,7 +72,7 @@ func summaryToProto(summary *models.UserVerificationSummary, cfg *config.Config)
 		GovernmentIdType:                  documentTypeToProto(summary.GovernmentIDDocumentType),
 		CompletedServicesAsProCount:       int32(summary.CompletedProServicesCount),
 		GovernmentIdRequired:              summary.GovernmentIDRequired,
-		GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+		GovernmentIdRequiredAfterServices: 0, // legacy milestone removed (beauty pivot)
 		BadgeState:                        badgeStateToProto(summary.BadgeState),
 		UpdatedAt:                         summary.UpdatedAt.Unix(),
 		SelfieFailedAttemptCount:          int32(summary.SelfieFailedAttemptCount),
@@ -106,7 +106,7 @@ func decisionToProto(
 		RequiredGovernmentIdType:          requirementGovernmentIDToProto(decision.RequiredVerification),
 		RequiredMethod:                    requirementMethodToProto(decision.RequiredVerification),
 		CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
-		GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+		GovernmentIdRequiredAfterServices: 0, // legacy milestone removed (beauty pivot)
 		ReasonCode:                        decision.ReasonCode,
 		Message:                           decision.Message,
 	}
@@ -121,7 +121,7 @@ func decisionToProto(
 			GovernmentIdStatus:                modelStatusToProto(decision.GovernmentIDStatus),
 			CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
 			GovernmentIdRequired:              decision.GovernmentIDRequired,
-			GovernmentIdRequiredAfterServices: int32(cfg.Verification.GovernmentIDRequiredAfterServices),
+			GovernmentIdRequiredAfterServices: 0, // legacy milestone removed (beauty pivot)
 			BadgeState:                        badgeStateToProto(decision.BadgeState),
 		},
 	}

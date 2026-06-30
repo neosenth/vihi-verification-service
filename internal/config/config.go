@@ -77,31 +77,30 @@ type UserConfig struct {
 }
 
 type VerificationConfig struct {
-	HMACSecret                        string
-	GovernmentIDRequiredAfterServices int
-	ConsentVersion                    string
-	EnableTestStateEndpoints          bool
-	EnableAdminEndpoints              bool
-	AdminServiceNames                 []string
-	SelfieMaxAttemptsPerDay           int
-	SelfieFailureCooldownThreshold    int
-	SelfieFailureCooldownDuration     time.Duration
-	SelfiePhotoMaxBytes               int64
-	SelfieVideoMaxBytes               int64
-	SelfieVideoMinDuration            time.Duration
-	SelfieVideoTargetDuration         time.Duration
-	SelfieVideoMaxDuration            time.Duration
-	SelfieArtifactRetention           time.Duration
-	DigioArtifactRetention            time.Duration
-	ArtifactRetentionJobEnabled       bool
-	ArtifactRetentionDryRun           bool
-	ArtifactRetentionInterval         time.Duration
-	ArtifactRetentionBatchSize        int
-	AttemptTTL                        time.Duration
-	StaleAttemptReaperEnabled         bool
-	StaleAttemptReaperInterval        time.Duration
-	StaleAttemptProcessingTimeout     time.Duration
-	StaleAttemptReaperBatchSize       int
+	HMACSecret                     string
+	ConsentVersion                 string
+	EnableTestStateEndpoints       bool
+	EnableAdminEndpoints           bool
+	AdminServiceNames              []string
+	SelfieMaxAttemptsPerDay        int
+	SelfieFailureCooldownThreshold int
+	SelfieFailureCooldownDuration  time.Duration
+	SelfiePhotoMaxBytes            int64
+	SelfieVideoMaxBytes            int64
+	SelfieVideoMinDuration         time.Duration
+	SelfieVideoTargetDuration      time.Duration
+	SelfieVideoMaxDuration         time.Duration
+	SelfieArtifactRetention        time.Duration
+	DigioArtifactRetention         time.Duration
+	ArtifactRetentionJobEnabled    bool
+	ArtifactRetentionDryRun        bool
+	ArtifactRetentionInterval      time.Duration
+	ArtifactRetentionBatchSize     int
+	AttemptTTL                     time.Duration
+	StaleAttemptReaperEnabled      bool
+	StaleAttemptReaperInterval     time.Duration
+	StaleAttemptProcessingTimeout  time.Duration
+	StaleAttemptReaperBatchSize    int
 }
 
 type NATSConfig struct {
@@ -171,31 +170,30 @@ func Load() (*Config, error) {
 			Timeout: getEnvAsDuration("USER_SERVICE_TIMEOUT", 5*time.Second),
 		},
 		Verification: VerificationConfig{
-			HMACSecret:                        getEnv("VERIFICATION_HMAC_SECRET", ""),
-			GovernmentIDRequiredAfterServices: getEnvAsInt("VERIFICATION_GOV_ID_REQUIRED_AFTER_SERVICES", 3),
-			ConsentVersion:                    getEnv("VERIFICATION_CONSENT_VERSION", "identity-verification-v1"),
-			EnableTestStateEndpoints:          getEnvAsBool("VERIFICATION_ENABLE_TEST_STATE_ENDPOINTS", false),
-			EnableAdminEndpoints:              getEnvAsBool("VERIFICATION_ENABLE_ADMIN_ENDPOINTS", false),
-			AdminServiceNames:                 getEnvAsList("VERIFICATION_ADMIN_SERVICE_NAMES", "vihi-admin-service,vihi-ops-service"),
-			SelfieMaxAttemptsPerDay:           getEnvAsInt("VERIFICATION_SELFIE_MAX_ATTEMPTS_PER_DAY", 5),
-			SelfieFailureCooldownThreshold:    getEnvAsInt("SELFIE_FAILURE_COOLDOWN_THRESHOLD", 3),
-			SelfieFailureCooldownDuration:     getEnvAsDuration("SELFIE_FAILURE_COOLDOWN_DURATION", 30*time.Minute),
-			SelfiePhotoMaxBytes:               getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
-			SelfieVideoMaxBytes:               getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
-			SelfieVideoMinDuration:            getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
-			SelfieVideoTargetDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_TARGET_DURATION", 5*time.Second),
-			SelfieVideoMaxDuration:            getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 12*time.Second),
-			SelfieArtifactRetention:           getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
-			DigioArtifactRetention:            getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
-			ArtifactRetentionJobEnabled:       getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_JOB_ENABLED", false),
-			ArtifactRetentionDryRun:           getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_DRY_RUN", true),
-			ArtifactRetentionInterval:         getEnvAsDuration("VERIFICATION_ARTIFACT_RETENTION_INTERVAL", 24*time.Hour),
-			ArtifactRetentionBatchSize:        getEnvAsInt("VERIFICATION_ARTIFACT_RETENTION_BATCH_SIZE", 100),
-			AttemptTTL:                        getEnvAsDuration("VERIFICATION_ATTEMPT_TTL", 30*time.Minute),
-			StaleAttemptReaperEnabled:         getEnvAsBool("VERIFICATION_STALE_ATTEMPT_REAPER_ENABLED", true),
-			StaleAttemptReaperInterval:        getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_REAPER_INTERVAL", 5*time.Minute),
-			StaleAttemptProcessingTimeout:     getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_PROCESSING_TIMEOUT", 30*time.Minute),
-			StaleAttemptReaperBatchSize:       getEnvAsInt("VERIFICATION_STALE_ATTEMPT_REAPER_BATCH_SIZE", 100),
+			HMACSecret:                     getEnv("VERIFICATION_HMAC_SECRET", ""),
+			ConsentVersion:                 getEnv("VERIFICATION_CONSENT_VERSION", "identity-verification-v1"),
+			EnableTestStateEndpoints:       getEnvAsBool("VERIFICATION_ENABLE_TEST_STATE_ENDPOINTS", false),
+			EnableAdminEndpoints:           getEnvAsBool("VERIFICATION_ENABLE_ADMIN_ENDPOINTS", false),
+			AdminServiceNames:              getEnvAsList("VERIFICATION_ADMIN_SERVICE_NAMES", "vihi-admin-service,vihi-ops-service"),
+			SelfieMaxAttemptsPerDay:        getEnvAsInt("VERIFICATION_SELFIE_MAX_ATTEMPTS_PER_DAY", 5),
+			SelfieFailureCooldownThreshold: getEnvAsInt("SELFIE_FAILURE_COOLDOWN_THRESHOLD", 3),
+			SelfieFailureCooldownDuration:  getEnvAsDuration("SELFIE_FAILURE_COOLDOWN_DURATION", 30*time.Minute),
+			SelfiePhotoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_PHOTO_MAX_BYTES", 8*1024*1024),
+			SelfieVideoMaxBytes:            getEnvAsInt64("VERIFICATION_SELFIE_VIDEO_MAX_BYTES", 50*1024*1024),
+			SelfieVideoMinDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MIN_DURATION", 2*time.Second),
+			SelfieVideoTargetDuration:      getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_TARGET_DURATION", 5*time.Second),
+			SelfieVideoMaxDuration:         getEnvAsDuration("VERIFICATION_SELFIE_VIDEO_MAX_DURATION", 12*time.Second),
+			SelfieArtifactRetention:        getEnvAsDuration("VERIFICATION_SELFIE_ARTIFACT_RETENTION", 180*24*time.Hour),
+			DigioArtifactRetention:         getEnvAsDuration("VERIFICATION_DIGIO_ARTIFACT_RETENTION", 90*24*time.Hour),
+			ArtifactRetentionJobEnabled:    getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_JOB_ENABLED", false),
+			ArtifactRetentionDryRun:        getEnvAsBool("VERIFICATION_ARTIFACT_RETENTION_DRY_RUN", true),
+			ArtifactRetentionInterval:      getEnvAsDuration("VERIFICATION_ARTIFACT_RETENTION_INTERVAL", 24*time.Hour),
+			ArtifactRetentionBatchSize:     getEnvAsInt("VERIFICATION_ARTIFACT_RETENTION_BATCH_SIZE", 100),
+			AttemptTTL:                     getEnvAsDuration("VERIFICATION_ATTEMPT_TTL", 30*time.Minute),
+			StaleAttemptReaperEnabled:      getEnvAsBool("VERIFICATION_STALE_ATTEMPT_REAPER_ENABLED", true),
+			StaleAttemptReaperInterval:     getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_REAPER_INTERVAL", 5*time.Minute),
+			StaleAttemptProcessingTimeout:  getEnvAsDuration("VERIFICATION_STALE_ATTEMPT_PROCESSING_TIMEOUT", 30*time.Minute),
+			StaleAttemptReaperBatchSize:    getEnvAsInt("VERIFICATION_STALE_ATTEMPT_REAPER_BATCH_SIZE", 100),
 		},
 		NATS: NATSConfig{
 			Servers:   getEnvAsList("NATS_SERVERS", "nats://localhost:4222"),
@@ -295,9 +293,6 @@ func (c *Config) Validate() error {
 	}
 	if len(strings.TrimSpace(c.Verification.HMACSecret)) < 32 {
 		return fmt.Errorf("VERIFICATION_HMAC_SECRET must be at least 32 characters")
-	}
-	if c.Verification.GovernmentIDRequiredAfterServices < 1 {
-		return fmt.Errorf("VERIFICATION_GOV_ID_REQUIRED_AFTER_SERVICES must be at least 1")
 	}
 	if strings.EqualFold(c.Service.Environment, "production") && c.Verification.EnableTestStateEndpoints {
 		return fmt.Errorf("VERIFICATION_ENABLE_TEST_STATE_ENDPOINTS must be false in production")

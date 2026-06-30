@@ -642,7 +642,11 @@ func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req 
 		return nil, err
 	}
 
-	governmentIDRequired := req.CompletedProServicesCount >= s.cfg.Verification.GovernmentIDRequiredAfterServices
+	// Legacy "Aadhaar required after N completed services" milestone removed in
+	// the beauty pivot: become-a-pro now requires Aadhaar up-front, gated on the
+	// verification status enum (not a service-count milestone). Kept as a stored
+	// advisory false so existing columns/clients stay populated.
+	governmentIDRequired := false
 	badgeState := deriveBadgeState(summary.SelfieStatus, summary.GovernmentIDStatus)
 	summary, err = s.repo.UpdateServicePolicyFields(ctx, req.UserID, req.CompletedProServicesCount, governmentIDRequired, badgeState)
 	if err != nil {
@@ -669,13 +673,8 @@ func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req 
 		decision.Message = "selfie verification is required before quoting on services"
 		return decision, nil
 	}
-	if summary.GovernmentIDRequired && summary.GovernmentIDStatus != models.SummaryStatusVerified {
-		decision.Allowed = false
-		decision.RequiredVerification = RequirementGovernmentID
-		decision.ReasonCode = ReasonGovernmentIDRequired
-		decision.Message = "government ID verification is required after three completed services"
-		return decision, nil
-	}
+	// The legacy "government ID required after N services" enforcement was
+	// removed in the beauty pivot (governmentIDRequired is always false now).
 	return decision, nil
 }
 
@@ -698,7 +697,9 @@ func (s *VerificationService) ApplyTestState(
 	if completedProServicesCount < 0 {
 		return nil, fmt.Errorf("completed pro services count cannot be negative")
 	}
-	required := completedProServicesCount >= s.cfg.Verification.GovernmentIDRequiredAfterServices
+	// Milestone removed in the beauty pivot — gov-ID is never auto-required by
+	// service count; tests set it explicitly via governmentIDStatus.
+	required := false
 	return s.repo.ApplyTestState(
 		ctx,
 		userID,
