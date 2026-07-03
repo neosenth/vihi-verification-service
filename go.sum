@@ -4,8 +4,8 @@ connectrpc.com/grpcreflect v1.3.0 h1:Y4V+ACf8/vOb1XOc251Qun7jMB75gCUNw6llvB9csXc
 connectrpc.com/grpcreflect v1.3.0/go.mod h1:nfloOtCS8VUQOQ1+GTdFzVg2CJo4ZGaat8JIovCtDYs=
 filippo.io/edwards25519 v1.1.0 h1:FNf4tywRC1HmFuKW5xopWpigGjJKiJSV0Cqo0cJWDaA=
 filippo.io/edwards25519 v1.1.0/go.mod h1:BxyFTGdWcka3PhytdK4V28tE5sGfRvvvRV7EaN4VDT4=
-git.xsenth.com/neosenth/vihi-gen-go v0.0.195 h1:vj1zoduEYW7EdDU5k39fAKldhFAFMkaxrszXzJwqnwk=
-git.xsenth.com/neosenth/vihi-gen-go v0.0.195/go.mod h1:Tv+UubQXcT2nXmIVq/Xo7QwLOTJq45eNUyTz5MRcyfc=
+git.xsenth.com/neosenth/vihi-gen-go v0.0.212 h1:+hMO+HrTo7x7bfphtL/O3V9cMc1DgKFpx1w3CzNO+tI=
+git.xsenth.com/neosenth/vihi-gen-go v0.0.212/go.mod h1:Tv+UubQXcT2nXmIVq/Xo7QwLOTJq45eNUyTz5MRcyfc=
 github.com/aws/aws-sdk-go-v2 v1.41.1 h1:ABlyEARCDLN034NhxlRUSZr4l71mh+T5KAeGh6cerhU=
 github.com/aws/aws-sdk-go-v2 v1.41.1/go.mod h1:MayyLB8y+buD9hZqkCW3kX1AKq07Y5pXxtgB+rRFhz0=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.4 h1:489krEF9xIGkOaaX3CE/Be2uWjiXrkCH6gUX+bZA/BU=

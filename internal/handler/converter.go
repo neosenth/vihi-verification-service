@@ -93,44 +93,6 @@ func publicToProto(public *service.PublicVerification) *verificationv1.PublicUse
 	}
 }
 
-func decisionToProto(
-	decision *service.QuoteEligibilityDecision,
-	action verificationv1.QuoteEligibilityAction,
-	cfg *config.Config,
-) *verificationv1.QuoteEligibilityDecision {
-	if decision == nil {
-		return nil
-	}
-	detail := &verificationv1.VerificationRequiredDetail{
-		RequiredVerificationType:          requirementToProto(decision.RequiredVerification),
-		RequiredGovernmentIdType:          requirementGovernmentIDToProto(decision.RequiredVerification),
-		RequiredMethod:                    requirementMethodToProto(decision.RequiredVerification),
-		CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
-		GovernmentIdRequiredAfterServices: 0, // legacy milestone removed (beauty pivot)
-		ReasonCode:                        decision.ReasonCode,
-		Message:                           decision.Message,
-	}
-	return &verificationv1.QuoteEligibilityDecision{
-		UserId:         decision.UserID.String(),
-		Action:         action,
-		Allowed:        decision.Allowed,
-		RequiredDetail: detail,
-		Summary: &verificationv1.UserVerificationSummary{
-			UserId:                            decision.UserID.String(),
-			SelfieStatus:                      modelStatusToProto(decision.SelfieStatus),
-			GovernmentIdStatus:                modelStatusToProto(decision.GovernmentIDStatus),
-			CompletedServicesAsProCount:       int32(decision.CompletedProServicesCount),
-			GovernmentIdRequired:              decision.GovernmentIDRequired,
-			GovernmentIdRequiredAfterServices: 0, // legacy milestone removed (beauty pivot)
-			BadgeState:                        badgeStateToProto(decision.BadgeState),
-		},
-	}
-}
-
-// attemptToProto converts an attempt for an audience: admin=true returns the
-// diagnostic admin failure copy, admin=false the friendly user copy. The raw
-// stored reason is never surfaced — only catalog text — so internal/provider
-// error strings can't leak.
 func attemptToProto(attempt *models.VerificationAttempt, admin bool) *verificationv1.VerificationAttempt {
 	if attempt == nil {
 		return nil
@@ -262,17 +224,6 @@ func providerEventToProto(event models.ProviderEvent) *verificationv1.Verificati
 		PayloadJson: event.PayloadJSON,
 		ReceivedAt:  unixOrZero(event.ReceivedAt),
 		ProcessedAt: nullTimeUnix(event.ProcessedAt),
-	}
-}
-
-func quoteActionToString(action verificationv1.QuoteEligibilityAction) string {
-	switch action {
-	case verificationv1.QuoteEligibilityAction_QUOTE_ELIGIBILITY_ACTION_ACCEPT_QUOTE:
-		return service.QuoteActionAcceptQuote
-	case verificationv1.QuoteEligibilityAction_QUOTE_ELIGIBILITY_ACTION_HIRE_QUOTER:
-		return service.QuoteActionHireQuoter
-	default:
-		return service.QuoteActionPlaceQuote
 	}
 }
 

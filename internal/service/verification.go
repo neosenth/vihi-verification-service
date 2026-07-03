@@ -19,10 +19,6 @@ import (
 )
 
 const (
-	QuoteActionPlaceQuote  = "place_quote"
-	QuoteActionAcceptQuote = "accept_quote"
-	QuoteActionHireQuoter  = "hire_quoter"
-
 	RequirementNone         = "none"
 	RequirementSelfie       = "selfie_liveness"
 	RequirementGovernmentID = "government_id"
@@ -92,25 +88,6 @@ type VerificationService struct {
 	digio   *aiclient.DigioClient
 	user    *aiclient.UserClient
 	events  VerificationEventPublisher
-}
-
-type QuoteEligibilityRequest struct {
-	UserID                    uuid.UUID
-	CompletedProServicesCount int
-	Action                    string
-}
-
-type QuoteEligibilityDecision struct {
-	UserID                    uuid.UUID
-	Allowed                   bool
-	RequiredVerification      string
-	ReasonCode                string
-	Message                   string
-	SelfieStatus              string
-	GovernmentIDStatus        string
-	CompletedProServicesCount int
-	GovernmentIDRequired      bool
-	BadgeState                string
 }
 
 type PublicVerification struct {
@@ -621,61 +598,6 @@ func (s *VerificationService) publishSelfieStatusChanged(ctx context.Context, at
 		SelfieCooldownUntil: summary.SelfieCooldownUntil,
 		OccurredAt:          time.Now().UTC(),
 	})
-}
-
-func (s *VerificationService) EvaluateQuoteEligibility(ctx context.Context, req QuoteEligibilityRequest) (*QuoteEligibilityDecision, error) {
-	if req.UserID == uuid.Nil {
-		return nil, fmt.Errorf("user id is required")
-	}
-	if req.CompletedProServicesCount < 0 {
-		return &QuoteEligibilityDecision{
-			UserID:               req.UserID,
-			Allowed:              false,
-			RequiredVerification: RequirementNone,
-			ReasonCode:           ReasonInvalidCompletedProServiceCount,
-			Message:              "completed pro services count cannot be negative",
-		}, nil
-	}
-
-	summary, err := s.repo.GetOrCreateSummary(ctx, req.UserID)
-	if err != nil {
-		return nil, err
-	}
-
-	// Legacy "Aadhaar required after N completed services" milestone removed in
-	// the beauty pivot: become-a-pro now requires Aadhaar up-front, gated on the
-	// verification status enum (not a service-count milestone). Kept as a stored
-	// advisory false so existing columns/clients stay populated.
-	governmentIDRequired := false
-	badgeState := deriveBadgeState(summary.SelfieStatus, summary.GovernmentIDStatus)
-	summary, err = s.repo.UpdateServicePolicyFields(ctx, req.UserID, req.CompletedProServicesCount, governmentIDRequired, badgeState)
-	if err != nil {
-		return nil, err
-	}
-
-	decision := &QuoteEligibilityDecision{
-		UserID:                    req.UserID,
-		Allowed:                   true,
-		RequiredVerification:      RequirementNone,
-		ReasonCode:                ReasonAllowed,
-		Message:                   "quote action allowed",
-		SelfieStatus:              summary.SelfieStatus,
-		GovernmentIDStatus:        summary.GovernmentIDStatus,
-		CompletedProServicesCount: summary.CompletedProServicesCount,
-		GovernmentIDRequired:      summary.GovernmentIDRequired,
-		BadgeState:                summary.BadgeState,
-	}
-
-	if summary.SelfieStatus != models.SummaryStatusVerified {
-		decision.Allowed = false
-		decision.RequiredVerification = RequirementSelfie
-		decision.ReasonCode = ReasonSelfieRequired
-		decision.Message = "selfie verification is required before quoting on services"
-		return decision, nil
-	}
-	// The legacy "government ID required after N services" enforcement was
-	// removed in the beauty pivot (governmentIDRequired is always false now).
-	return decision, nil
 }
 
 func (s *VerificationService) ApplyTestState(

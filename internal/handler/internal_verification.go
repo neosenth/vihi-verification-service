@@ -45,27 +45,6 @@ func (h *InternalVerificationHandler) GetUserVerificationSummary(
 	}), nil
 }
 
-func (h *InternalVerificationHandler) EvaluateQuoteEligibility(
-	ctx context.Context,
-	req *connect.Request[verificationv1.EvaluateQuoteEligibilityRequest],
-) (*connect.Response[verificationv1.EvaluateQuoteEligibilityResponse], error) {
-	userID, err := parseUUID(req.Msg.GetUserId(), "user_id")
-	if err != nil {
-		return nil, err
-	}
-	decision, err := h.verificationService.EvaluateQuoteEligibility(ctx, service.QuoteEligibilityRequest{
-		UserID:                    userID,
-		CompletedProServicesCount: int(req.Msg.GetCompletedServicesAsProCount()),
-		Action:                    quoteActionToString(req.Msg.GetAction()),
-	})
-	if err != nil {
-		return nil, toConnectError(err)
-	}
-	return connect.NewResponse(&verificationv1.EvaluateQuoteEligibilityResponse{
-		Decision: decisionToProto(decision, req.Msg.GetAction(), h.cfg),
-	}), nil
-}
-
 func (h *InternalVerificationHandler) BatchGetUserPublicVerifications(
 	ctx context.Context,
 	req *connect.Request[verificationv1.InternalVerificationServiceBatchGetUserPublicVerificationsRequest],

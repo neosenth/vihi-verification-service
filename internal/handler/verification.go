@@ -82,31 +82,6 @@ func (h *VerificationHandler) BatchGetUserPublicVerifications(
 	}), nil
 }
 
-func (h *VerificationHandler) EvaluateMyQuoteEligibility(
-	ctx context.Context,
-	req *connect.Request[verificationv1.EvaluateMyQuoteEligibilityRequest],
-) (*connect.Response[verificationv1.EvaluateMyQuoteEligibilityResponse], error) {
-	userID := middleware.MustGetUserID(ctx)
-	if userID == uuid.Nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, errors.New("authentication required"))
-	}
-	summary, err := h.verificationService.GetSummary(ctx, userID)
-	if err != nil {
-		return nil, toConnectError(err)
-	}
-	decision, err := h.verificationService.EvaluateQuoteEligibility(ctx, service.QuoteEligibilityRequest{
-		UserID:                    userID,
-		CompletedProServicesCount: summary.CompletedProServicesCount,
-		Action:                    quoteActionToString(req.Msg.GetAction()),
-	})
-	if err != nil {
-		return nil, toConnectError(err)
-	}
-	return connect.NewResponse(&verificationv1.EvaluateMyQuoteEligibilityResponse{
-		Decision: decisionToProto(decision, req.Msg.GetAction(), h.cfg),
-	}), nil
-}
-
 func (h *VerificationHandler) InitiateSelfieVerification(
 	ctx context.Context,
 	req *connect.Request[verificationv1.InitiateSelfieVerificationRequest],

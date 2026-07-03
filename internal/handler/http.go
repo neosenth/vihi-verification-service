@@ -57,25 +57,6 @@ type publicVerificationResponse struct {
 	BadgeState               string `json:"badge_state"`
 }
 
-type quoteEligibilityRequest struct {
-	UserID                    string `json:"user_id"`
-	CompletedProServicesCount int    `json:"completed_pro_services_count"`
-	Action                    string `json:"action"`
-}
-
-type quoteEligibilityResponse struct {
-	UserID                    string `json:"user_id"`
-	Allowed                   bool   `json:"allowed"`
-	RequiredVerification      string `json:"required_verification"`
-	ReasonCode                string `json:"reason_code"`
-	Message                   string `json:"message"`
-	SelfieStatus              string `json:"selfie_status"`
-	GovernmentIDStatus        string `json:"government_id_status"`
-	CompletedProServicesCount int    `json:"completed_pro_services_count"`
-	GovernmentIDRequired      bool   `json:"government_id_required"`
-	BadgeState                string `json:"badge_state"`
-}
-
 type testStateRequest struct {
 	SelfieStatus              string `json:"selfie_status"`
 	GovernmentIDStatus        string `json:"government_id_status"`
@@ -203,7 +184,6 @@ func NewHTTPHandler(service *service.VerificationService, cfg *config.Config) *H
 func (h *HTTPHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/webhooks/digio", h.handleDigioWebhook)
 	mux.HandleFunc("/internal/v1/admin/verification/attempts/", h.requireInternalAuth(h.requireAdminAuthz(h.handleAdminAttemptRoutes)))
-	mux.HandleFunc("/internal/v1/verification/quote-eligibility", h.requireInternalAuth(h.handleQuoteEligibility))
 	mux.HandleFunc("/internal/v1/users/", h.requireInternalAuth(h.handleUserRoutes))
 }
 
@@ -260,44 +240,6 @@ func (h *HTTPHandler) handleDigioWebhook(w http.ResponseWriter, r *http.Request)
 		Duplicate:    result.Duplicate,
 		AttemptFound: result.AttemptFound,
 		Processed:    result.Processed,
-	})
-}
-
-func (h *HTTPHandler) handleQuoteEligibility(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
-		return
-	}
-	var body quoteEligibilityRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_json", "request body must be valid JSON")
-		return
-	}
-	userID, err := uuid.Parse(strings.TrimSpace(body.UserID))
-	if err != nil || userID == uuid.Nil {
-		writeError(w, http.StatusBadRequest, "invalid_user_id", "user_id must be a valid UUID")
-		return
-	}
-	decision, err := h.service.EvaluateQuoteEligibility(r.Context(), service.QuoteEligibilityRequest{
-		UserID:                    userID,
-		CompletedProServicesCount: body.CompletedProServicesCount,
-		Action:                    body.Action,
-	})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to evaluate quote eligibility")
-		return
-	}
-	writeJSON(w, http.StatusOK, quoteEligibilityResponse{
-		UserID:                    decision.UserID.String(),
-		Allowed:                   decision.Allowed,
-		RequiredVerification:      decision.RequiredVerification,
-		ReasonCode:                decision.ReasonCode,
-		Message:                   decision.Message,
-		SelfieStatus:              decision.SelfieStatus,
-		GovernmentIDStatus:        decision.GovernmentIDStatus,
-		CompletedProServicesCount: decision.CompletedProServicesCount,
-		GovernmentIDRequired:      decision.GovernmentIDRequired,
-		BadgeState:                decision.BadgeState,
 	})
 }
 
