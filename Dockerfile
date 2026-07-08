@@ -7,15 +7,13 @@ RUN apk add --no-cache git ca-certificates tzdata
 # Set working directory
 WORKDIR /app
 
-# Copy .netrc for private repository access
-COPY .netrc /root/.netrc
-RUN chmod 600 /root/.netrc
-
 # Copy go mod files
 COPY go.mod go.sum ./
 
 # Download dependencies
-RUN go mod download
+ENV GOPRIVATE=github.com/neosenth/* GONOSUMDB=github.com/neosenth/*
+# Private modules auth via BuildKit secret (never baked into layers)
+RUN --mount=type=secret,id=netrc,target=/root/.netrc go mod download
 
 # Copy source code
 COPY . .

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/storage"
+	"github.com/neosenth/vihi-verification-service/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/nats-io/nats.go"

@@ -1,7 +1,7 @@
 # Variables
 BINARY_NAME=verification-service
 MAIN_PATH=cmd/server/main.go
-SDK_MODULE=git.xsenth.com/neosenth/vihi-gen-go
+SDK_MODULE=github.com/neosenth/vihi-gen-go
 MIGRATIONS_PATH=migrations
 DATABASE_URL?=postgres://vihi:vihi123@localhost:5432/vihi_verification_db?sslmode=disable
 

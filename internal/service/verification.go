@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	verificationv1 "git.xsenth.com/neosenth/vihi-gen-go/verification/v1"
-	aiclient "git.xsenth.com/neosenth/vihi-verification-service/internal/client"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/repository"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/storage"
+	verificationv1 "github.com/neosenth/vihi-gen-go/verification/v1"
+	aiclient "github.com/neosenth/vihi-verification-service/internal/client"
+	"github.com/neosenth/vihi-verification-service/internal/config"
+	"github.com/neosenth/vihi-verification-service/internal/models"
+	"github.com/neosenth/vihi-verification-service/internal/repository"
+	"github.com/neosenth/vihi-verification-service/internal/storage"
 	"github.com/google/uuid"
 )
 

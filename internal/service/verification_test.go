@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
+	"github.com/neosenth/vihi-verification-service/internal/config"
 )
 
 func TestValidateSelfieTelemetryAcceptsNativeParallelPayload(t *testing.T) {

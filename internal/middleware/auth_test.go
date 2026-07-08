@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	"git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
+	"github.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
+	"github.com/neosenth/vihi-verification-service/internal/config"
 )
 
 func TestInternalVerificationAuthAcceptsServiceIdentityWithoutToken(t *testing.T) {

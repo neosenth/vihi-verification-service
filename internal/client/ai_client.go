@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
-	aiv1 "git.xsenth.com/neosenth/vihi-gen-go/ai/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
+	aiv1 "github.com/neosenth/vihi-gen-go/ai/v1"
+	"github.com/neosenth/vihi-gen-go/ai/v1/aiv1connect"
 )
 
 const (

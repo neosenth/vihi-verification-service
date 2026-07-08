@@ -8,12 +8,12 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
-	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
-	verificationv1 "git.xsenth.com/neosenth/vihi-gen-go/verification/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/config"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/models"
-	"git.xsenth.com/neosenth/vihi-verification-service/internal/service"
+	commonv1 "github.com/neosenth/vihi-gen-go/common/v1"
+	verificationv1 "github.com/neosenth/vihi-gen-go/verification/v1"
+	"github.com/neosenth/vihi-gen-go/verification/v1/verificationv1connect"
+	"github.com/neosenth/vihi-verification-service/internal/config"
+	"github.com/neosenth/vihi-verification-service/internal/models"
+	"github.com/neosenth/vihi-verification-service/internal/service"
 	"github.com/google/uuid"
 )
 
