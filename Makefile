@@ -2,6 +2,14 @@
 BINARY_NAME=verification-service
 MAIN_PATH=cmd/server/main.go
 SDK_MODULE=github.com/neosenth/vihi-gen-go
+# The gen-go MODULE PATH above is correct and must not change, but it is hosted
+# in neosenth/pivot-vihi-gen-go (the un-prefixed neosenth/vihi-gen-go repo on
+# GitHub is a STALE duplicate that stops at v0.0.189). SDK_GIT_REWRITE injects
+# the rewrite per-invocation so `make update-sdk` never needs — or silently
+# depends on — a machine-local `git config --global url.*.insteadOf`.
+SDK_GIT_REWRITE=GIT_CONFIG_COUNT=1 \
+  GIT_CONFIG_KEY_0=url.https://github.com/neosenth/pivot-vihi-gen-go.insteadOf \
+  GIT_CONFIG_VALUE_0=https://github.com/neosenth/vihi-gen-go
 MIGRATIONS_PATH=migrations
 DATABASE_URL?=postgres://vihi:vihi123@localhost:5432/vihi_verification_db?sslmode=disable
 
@@ -33,7 +41,7 @@ dev: ## Run with hot reload (requires air)
 
 update-sdk: ## Update the VIHI Gen-Go SDK to the latest version
 	@echo "Updating SDK $(SDK_MODULE)..."
-	go get -u $(SDK_MODULE)
+	$(SDK_GIT_REWRITE) go get -u $(SDK_MODULE)
 	go mod tidy
 	@echo "SDK updated successfully."
 

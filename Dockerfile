@@ -12,6 +12,12 @@ COPY go.mod go.sum ./
 
 # Download dependencies
 ENV GOPRIVATE=github.com/neosenth/* GONOSUMDB=github.com/neosenth/*
+# The gen-go module path is github.com/neosenth/vihi-gen-go, but the canonical
+# repo is neosenth/pivot-vihi-gen-go (the un-prefixed repo is a stale duplicate).
+# Rewrite the fetch URL here so the build does not depend on host git config.
+RUN git config --global \
+      url."https://github.com/neosenth/pivot-vihi-gen-go".insteadOf \
+      "https://github.com/neosenth/vihi-gen-go"
 # Private modules auth via BuildKit secret (never baked into layers)
 RUN --mount=type=secret,id=netrc,target=/root/.netrc go mod download
 
