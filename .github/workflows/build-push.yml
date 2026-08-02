@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    uses: neosenth/vihi-platform-ops/.github/workflows/docker-build-push.yml@main
+    uses: neosenth/vihi-platform/.github/workflows/docker-build-push.yml@main
     permissions:
       contents: read
       packages: write
