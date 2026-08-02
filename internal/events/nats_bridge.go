@@ -79,11 +79,15 @@ func (b *NATSBridge) Start(ctx context.Context) error {
 	if b == nil || b.service == nil {
 		return nil
 	}
-	if len(b.cfg.Servers) == 0 || strings.TrimSpace(strings.Join(b.cfg.Servers, ",")) == "" || strings.TrimSpace(b.cfg.AuthToken) == "" {
-		log.Printf("[verification-events] NATS is not configured; async AI finalization events are disabled")
+	if len(b.cfg.Servers) == 0 || strings.TrimSpace(strings.Join(b.cfg.Servers, ",")) == "" {
+		log.Printf("[verification-events] NATS_SERVERS is not configured; async AI finalization events are disabled")
 		return nil
 	}
-	nc, err := nats.Connect(strings.Join(b.cfg.Servers, ","), nats.Token(b.cfg.AuthToken), nats.Name("vihi-verification-service-events"))
+	natsOpts := []nats.Option{nats.Name("vihi-verification-service-events")}
+	if token := strings.TrimSpace(b.cfg.AuthToken); token != "" {
+		natsOpts = append(natsOpts, nats.Token(token))
+	}
+	nc, err := nats.Connect(strings.Join(b.cfg.Servers, ","), natsOpts...)
 	if err != nil {
 		return fmt.Errorf("connect NATS: %w", err)
 	}
