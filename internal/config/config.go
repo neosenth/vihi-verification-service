@@ -347,8 +347,14 @@ func validateAbsoluteURL(envKey, rawURL, environment string) error {
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return fmt.Errorf("%s must be a valid absolute URL", envKey)
 	}
-	if strings.EqualFold(environment, "production") && isLoopbackHost(parsed.Hostname()) {
-		return fmt.Errorf("%s cannot use a loopback host in production", envKey)
+	// A loopback upstream is a misconfiguration only when each service is its
+	// own pod — there, localhost means "this pod" and the call never leaves it.
+	// It is the correct value when the services share one process space, which
+	// is how the packed Cloud Run image runs. Key off actually being in
+	// Kubernetes rather than off ENVIRONMENT, matching feed/interaction/link/
+	// notification/video.
+	if _, inCluster := os.LookupEnv("KUBERNETES_SERVICE_HOST"); inCluster && isLoopbackHost(parsed.Hostname()) {
+		return fmt.Errorf("%s cannot use a loopback host when running in Kubernetes", envKey)
 	}
 	return nil
 }
