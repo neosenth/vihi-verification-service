@@ -178,29 +178,57 @@ func runArtifactRetentionLoop(ctx context.Context, verificationService *service.
 	}
 }
 
+// maxStaleAttemptReaperInterval caps the reaper's adaptive backoff when it keeps
+// finding nothing to reap.
+const maxStaleAttemptReaperInterval = 10 * time.Minute
+
 func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service.VerificationService, cfg *config.Config) {
-	runOnce := func() {
+	// Returns how many stale attempts the pass scanned so the loop can tell
+	// "found work" from "found nothing".
+	runOnce := func() int {
 		runCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		result, err := verificationService.ReapStaleAttempts(runCtx)
 		if err != nil {
 			log.Printf("stale-attempt reaper failed: %v", err)
-			return
+			return 0
 		}
 		if result.Scanned > 0 {
 			log.Printf("stale-attempt reaper completed scanned=%d recovered=%d timed_out=%d", result.Scanned, result.Recovered, result.TimedOut)
 		}
+		return result.Scanned
 	}
 
 	runOnce()
-	ticker := time.NewTicker(cfg.Verification.StaleAttemptReaperInterval)
-	defer ticker.Stop()
+
+	// Adaptive polling, not a fixed ticker. Every pass takes a Postgres advisory
+	// lock and scans verification_attempts; on a scale-to-zero deployment that
+	// recurring traffic keeps the managed Postgres awake permanently, and it is
+	// billed by compute-time. So back off toward the ceiling while there is
+	// nothing stale and snap back to the configured interval the moment a pass
+	// finds work.
+	//
+	// The advisory lock is taken and released inside each pass (it is not a lease
+	// that has to be renewed), so backing off cannot drop it. Nothing else
+	// depends on the reaper being prompt: it only converts already-expired
+	// attempts to a terminal state, and a late conversion is delayed, not lost.
+	delay := cfg.Verification.StaleAttemptReaperInterval
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
-			runOnce()
+		case <-timer.C:
+			if runOnce() > 0 {
+				delay = cfg.Verification.StaleAttemptReaperInterval
+			} else if delay < maxStaleAttemptReaperInterval {
+				delay *= 2
+				if delay > maxStaleAttemptReaperInterval {
+					delay = maxStaleAttemptReaperInterval
+				}
+			}
+			timer.Reset(delay)
 		}
 	}
 }
