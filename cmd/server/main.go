@@ -13,6 +13,8 @@ import (
 
 	"connectrpc.com/connect"
 	"connectrpc.com/grpcreflect"
+	"github.com/jmoiron/sqlx"
+	_ "github.com/lib/pq"
 	"github.com/neosenth/vihi-verification-service/internal/accountdeletion"
 	aiclient "github.com/neosenth/vihi-verification-service/internal/client"
 	"github.com/neosenth/vihi-verification-service/internal/config"
@@ -22,8 +24,6 @@ import (
 	"github.com/neosenth/vihi-verification-service/internal/repository"
 	"github.com/neosenth/vihi-verification-service/internal/service"
 	"github.com/neosenth/vihi-verification-service/internal/storage"
-	"github.com/jmoiron/sqlx"
-	_ "github.com/lib/pq"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 )
@@ -165,7 +165,11 @@ func runArtifactRetentionLoop(ctx context.Context, verificationService *service.
 		}
 	}
 
-	runOnce()
+	// No pass at startup: it would query Postgres on every cold start, including
+	// the ones caused by bots hitting the marketing site, and on scale-to-zero
+	// that wakes the database before any user has asked for anything. The work
+	// is not time-critical -- it only moves already-expired rows to a terminal
+	// state, so a late pass is delayed, not lost. See LAZY_DB_PLAN.md.
 	ticker := time.NewTicker(cfg.Verification.ArtifactRetentionInterval)
 	defer ticker.Stop()
 	for {
@@ -199,7 +203,11 @@ func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service
 		return result.Scanned
 	}
 
-	runOnce()
+	// No pass at startup: it would query Postgres on every cold start, including
+	// the ones caused by bots hitting the marketing site, and on scale-to-zero
+	// that wakes the database before any user has asked for anything. The work
+	// is not time-critical -- it only moves already-expired rows to a terminal
+	// state, so a late pass is delayed, not lost. See LAZY_DB_PLAN.md.
 
 	// Adaptive polling, not a fixed ticker. Every pass takes a Postgres advisory
 	// lock and scans verification_attempts; on a scale-to-zero deployment that
@@ -212,7 +220,10 @@ func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service
 	// that has to be renewed), so backing off cannot drop it. Nothing else
 	// depends on the reaper being prompt: it only converts already-expired
 	// attempts to a terminal state, and a late conversion is delayed, not lost.
-	delay := cfg.Verification.StaleAttemptReaperInterval
+	// Start at the ceiling, not the configured interval: with no startup pass
+	// the first query should be as far out as possible, and a ~15-minute
+	// container never reaches it unless real traffic keeps it alive.
+	delay := maxStaleAttemptReaperInterval
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
@@ -234,16 +245,19 @@ func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service
 }
 
 func connectDB(cfg config.DatabaseConfig) (*sqlx.DB, error) {
-	db, err := sqlx.Connect("postgres", cfg.DSN())
+	// Open, not Connect: sqlx.Connect dials immediately, and on scale-to-zero that
+	// means every bot that cold-starts the container wakes Postgres before anyone
+	// has asked for data. database/sql pools lazily, so the first real query
+	// dials. Connectivity is still proven before traffic shifts -- the
+	// vihi-migrate job runs against this same database on every deploy.
+	// See LAZY_DB_PLAN.md.
+	db, err := sqlx.Open("postgres", cfg.DSN())
 	if err != nil {
 		return nil, fmt.Errorf("connect database: %w", err)
 	}
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)
 	db.SetConnMaxLifetime(cfg.ConnMaxLifetime)
-	if err := db.Ping(); err != nil {
-		return nil, fmt.Errorf("ping database: %w", err)
-	}
 	return db, nil
 }
 
