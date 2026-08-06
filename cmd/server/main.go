@@ -184,7 +184,14 @@ func runArtifactRetentionLoop(ctx context.Context, verificationService *service.
 
 // maxStaleAttemptReaperInterval caps the reaper's adaptive backoff when it keeps
 // finding nothing to reap.
-const maxStaleAttemptReaperInterval = 10 * time.Minute
+//
+// The ceiling MUST exceed the ~15-minute Cloud Run container lifetime. At 10
+// minutes the first tick landed while the instance was still alive -- measured
+// 2026-08-07: boot 21:58:39, Postgres woken 22:08:45, exactly +10m -- which
+// wakes the database for another ~20 minutes on a container that a bot started.
+// Above the container's life the tick is only ever reached when real traffic is
+// keeping the instance alive, which is the only time this work matters.
+const maxStaleAttemptReaperInterval = 60 * time.Minute
 
 func runStaleAttemptReaperLoop(ctx context.Context, verificationService *service.VerificationService, cfg *config.Config) {
 	// Returns how many stale attempts the pass scanned so the loop can tell
